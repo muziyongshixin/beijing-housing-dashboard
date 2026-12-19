@@ -96,45 +96,84 @@ function qualify(row,params,cityChange){
   return row;
 }
 
+// Partition by community name so a complete location (including all its
+// historical and recent sales) always goes to a single worker.
+export const communityParts=['summary_communities_0','summary_communities_1','summary_communities_2'];
+function partition(name){
+  let h=0;
+  for(let i=0;i<name.length;i++)h=(Math.imul(h,31)+name.charCodeAt(i))>>>0;
+  return h%communityParts.length;
+}
+const collator=new Intl.Collator('zh-CN');
+const compareLocations=(a,b)=>collator.compare(a.district,b.district)||collator.compare(a.business_area,b.business_area)||collator.compare(a.community,b.community);
+export function combineCommunities(parts){
+  return {communities:parts.flatMap(p=>p.communities).sort(compareLocations)};
+}
 export function createMarketAccumulator(params,catalog,part=null){
+  const shard=communityParts.indexOf(part);
+  if(shard>=0)part='summary_communities';
+  const included=shard<0?null:catalog.map(c=>partition(c[2])===shard);
   const summary=!part||['summary','summary_global','summary_communities'].includes(part),globalSummary=summary&&part!=='summary_communities',communitySummary=summary&&part!=='summary_global',cityTrend=!part||part==='city_trend',districtTrends=!part||part==='district_trends';
   const benchmark=pair(params.metric),districts=new Map(),communities=new Map(),mapGroups=new Map(),trendScopes=new Map(cityTrend?[['全部',new Map()]]:[]);
   const trendHistoryStart=shiftMonth(params.trend_start,1-params.window);
   const group=(store,key,values)=>{let value=store.get(key);if(!value){value=pair(params.metric,values);store.set(key,value);}return value;};
-  function add(month,district,businessArea,community,area,price,cycle,discount,rooms){
+  // Memoize per-catalog keys. A long comparison can reuse each key hundreds of times.
+  const catalogKeys=communitySummary?catalog.map(location=>location.join(SEP)):[];
+  function addMonthly(scope,month,area,price,cycle,discount){
+    const monthly=trendScopes.get(scope);
+    let value=monthly.get(month);
+    if(!value){value=bucket(params.metric);monthly.set(month,value);}
+    addBucket(value,month,area,price,cycle,discount);
+  }
+  function add(month,district,businessArea,community,area,price,cycle,discount,rooms,catalogKey){
     if(!Number.isFinite(area)||!Number.isFinite(price))throw Error('invalid_fact');
     if(!between(month,params.history_start,params.history_end)||area<params.area_min||area>params.area_max||(params.rooms!=='全部'&&rooms!==params.rooms))return;
-    const current=between(month,params.current_start,params.current_end),base=between(month,params.base_start,params.base_end);
-    if(globalSummary&&current)addBucket(benchmark.current,month,area,price,cycle,discount);if(globalSummary&&base)addBucket(benchmark.base,month,area,price,cycle,discount);
-    if(globalSummary&&(current||base)){
-      const mapDistrict=district==='开发区'?'大兴':district,mapPair=group(mapGroups,mapDistrict,{district:mapDistrict});
-      if(current)addBucket(mapPair.current,month,area,price,cycle,discount);if(base)addBucket(mapPair.base,month,area,price,cycle,discount);
-    }
     const scoped=(params.district==='全部'||district===params.district)&&(params.business_area==='全部'||businessArea===params.business_area);
-    if(!scoped)return;
-    if(summary&&(current||base)){
-      const targets=[];
-      if(globalSummary)targets.push(group(districts,district,{district}));
-      if(communitySummary)targets.push(group(communities,[district,businessArea,community].join(SEP),{district,business_area:businessArea,community}));
-      for(const value of targets){if(current)addBucket(value.current,month,area,price,cycle,discount);if(base)addBucket(value.base,month,area,price,cycle,discount);}
+    if(summary){
+      const current=between(month,params.current_start,params.current_end),base=between(month,params.base_start,params.base_end);
+      if(globalSummary&&(current||base)){
+        // The benchmark only needs price, area and volume. Map groups only need price and volume.
+        const mapDistrict=district==='开发区'?'大兴':district;
+        const mapPair=mapGroups.get(mapDistrict)||group(mapGroups,mapDistrict,{district:mapDistrict});
+        if(current){
+          benchmark.current.volume++;benchmark.current.prices.push(price);benchmark.current.areas.push(area);
+          mapPair.current.volume++;mapPair.current.prices.push(price);
+        }
+        if(base){
+          benchmark.base.volume++;benchmark.base.prices.push(price);benchmark.base.areas.push(area);
+          mapPair.base.volume++;mapPair.base.prices.push(price);
+        }
+        if(scoped){
+          const value=districts.get(district)||group(districts,district,{district});
+          if(current)addBucket(value.current,month,area,price,cycle,discount);
+          if(base)addBucket(value.base,month,area,price,cycle,discount);
+        }
+      }
+      if(communitySummary&&scoped&&(current||base)){
+        const key=catalogKey??(district+SEP+businessArea+SEP+community);
+        const value=communities.get(key)||group(communities,key,{district,business_area:businessArea,community});
+        if(current)addBucket(value.current,month,area,price,cycle,discount);
+        if(base)addBucket(value.base,month,area,price,cycle,discount);
+      }
     }
+    if(!scoped||(!cityTrend&&!districtTrends))return;
     if(districtTrends&&!trendScopes.has(district))trendScopes.set(district,new Map());
     if(!between(month,trendHistoryStart,params.current_end))return;
-    for(const scope of [...(cityTrend?['全部']:[]),...(districtTrends?[district]:[])]){
-      let monthly=trendScopes.get(scope);if(!monthly){monthly=new Map();trendScopes.set(scope,monthly);}
-      let value=monthly.get(month);if(!value){value=bucket(params.metric);monthly.set(month,value);}addBucket(value,month,area,price,cycle,discount);
-    }
+    if(cityTrend)addMonthly('全部',month,area,price,cycle,discount);
+    if(districtTrends)addMonthly(district,month,area,price,cycle,discount);
   }
   function addPublic(rows,allowedMonths=null){
     for(const row of rows){
       if(!Array.isArray(row)||row.length<7)throw Error('public_snapshot_mismatch');const location=catalog[row[1]];if(!location)throw Error('public_snapshot_mismatch');
+      if(included&&!included[row[1]])continue;
       if(allowedMonths&&!allowedMonths.has(row[0]))continue;
-      add(String(row[0]),location[0],location[1],location[2],Number(row[2]),Number(row[3]),row[4]==null?null:Number(row[4]),row[5]==null?null:Number(row[5]),row[6]??null);
+      add(String(row[0]),location[0],location[1],location[2],Number(row[2]),Number(row[3]),row[4]==null?null:Number(row[4]),row[5]==null?null:Number(row[5]),row[6]??null,catalogKeys[row[1]]);
     }
   }
   function addPrivate(rows){
     for(const row of rows){
       if(!Array.isArray(row)||row.length!==9)throw Error('private_snapshot_mismatch');
+      if(shard>=0&&partition(row[3])!==shard)continue;
       add(String(row[0]),String(row[1]),String(row[2]),String(row[3]),Number(row[4]),Number(row[5]),row[6]==null?null:Number(row[6]),row[7]==null?null:Number(row[7]),row[8]??null);
     }
   }
@@ -151,8 +190,9 @@ export function createMarketAccumulator(params,catalog,part=null){
     const map=[...mapGroups.values()].map(finishPair).map(row=>({district:row.district,price_change:change(row.current_price,row.base_price),current_volume:row.current_volume,base_volume:row.base_volume,
       eligible:row.current_volume>=params.min_current&&row.base_volume>=params.min_base&&row.current_volume+row.base_volume>=params.min_total&&row.current_price!=null&&row.base_price!=null&&row.base_price!==0}));
     const trends={};for(const [scope,monthly] of trendScopes)trends[scope]=trend(monthly,params);
-    const collator=new Intl.Collator('zh-CN'),textSort=(a,b)=>collator.compare(String(a),String(b));districtRows.sort((a,b)=>textSort(a.district,b.district));
-    communityRows.sort((a,b)=>textSort(a.district,b.district)||textSort(a.business_area,b.business_area)||textSort(a.community,b.community));map.sort((a,b)=>textSort(a.district,b.district));
+    const textSort=(a,b)=>collator.compare(String(a),String(b));districtRows.sort((a,b)=>textSort(a.district,b.district));
+    if(shard<0)communityRows.sort(compareLocations);
+    map.sort((a,b)=>textSort(a.district,b.district));
     if(part==='summary_communities')return {communities:communityRows};
     return {config:params,benchmark:benchmarkResult,districts:districtRows,communities:communityRows,map,...(part?{}:{trends})};
   }
