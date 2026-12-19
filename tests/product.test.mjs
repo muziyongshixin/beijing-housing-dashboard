@@ -24,8 +24,8 @@ test('all DOM ids are unique and every access control target exists',async()=>{
 });
 test('history merges the exact free boundary; metrics and listing denominators stay separate',()=>{
   const item={district:'测试',business_area:'测试',community:'测试'},cfg={window:3,metric:'median',compare:'adjacent'};
-  const rows=[['2025-08-31',100,100,1],['2025-09-01',90,null,1],['2025-10-01',80,100,1],['2025-11-01',70,110,1]].map(([sale_date,unit_price,listing_price,area])=>({sale_date,unit_price,listing_price,area}));
-  const r=communityHistory(item,rows,rows,cfg,'2025-11');assert.equal(r.transactions.length,4);assert.equal(r.summary.current_volume,3);assert.equal(r.summary.base_volume,1);assert.equal(r.summary.current_price,80);assert.ok(Math.abs(r.summary.price_change+.2)<1e-10);
+  const rows=[['2025-12-31',100,100,1],['2026-01-01',90,null,1],['2026-02-01',80,100,1],['2026-03-01',70,110,1]].map(([sale_date,unit_price,listing_price,area])=>({sale_date,unit_price,listing_price,area}));
+  const r=communityHistory(item,rows.slice(0,2),rows.slice(1),cfg,'2026-03');assert.equal(r.transactions.length,4);assert.equal(r.summary.current_volume,3);assert.equal(r.summary.base_volume,1);assert.equal(r.summary.current_price,80);assert.ok(Math.abs(r.summary.price_change+.2)<1e-10);
   assert.equal(r.rolling.at(-1).listing_sample_count,2);assert.equal(r.rolling.at(-1).sample_count,3);assert.equal(r.rolling.at(-1).listing_price,1050000);
   assert.equal(quantile([10,20,30,40],'p30'),19);assert.equal(quantile([null,undefined,NaN]),null);
 });

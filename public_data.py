@@ -20,7 +20,7 @@ def public_metadata(db):
         business.setdefault(district, []).append(area)
     return {
         "date_min": first, "date_max": last, "min_month": first[:7], "max_month": last[:7],
-        "default_end_month": last[:7], "districts": districts, "business_areas": business,
+        "default_end_month": "2025-12" if last == "2026-01-01" else last[:7], "districts": districts, "business_areas": business,
         "rooms": [r[0] for r in db.execute("SELECT DISTINCT rooms FROM transactions ORDER BY rooms")],
         "district_count": len(districts), "business_area_count": sum(map(len, business.values())),
         "community_count": db.execute("SELECT COUNT(*) FROM (SELECT DISTINCT district,business_area,community FROM transactions)").fetchone()[0],
@@ -43,7 +43,7 @@ def build_free_snapshot(source: Path, destination=PRIVATE_DIR):
             return target, meta_path
     with tempfile.TemporaryDirectory(prefix="free-build-", dir=destination) as stage:
         staged = Path(stage) / "free.sqlite3"
-        with sqlite3.connect(staged) as db:
+        with sqlite3.connect(staged, uri=True) as db:
             db.execute("ATTACH DATABASE ? AS source", (source.as_uri() + "?mode=ro",))
             db.execute("CREATE TABLE transactions AS SELECT * FROM source.transactions WHERE sale_date<=?", (FREE_THROUGH,))
             db.executescript("""

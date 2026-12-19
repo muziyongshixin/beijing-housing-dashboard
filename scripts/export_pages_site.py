@@ -176,7 +176,8 @@ def export_locations(source, destination, cache_path=ROOT / "data/community_loca
     from app import load_community_locations
     allowed = set(source.execute("SELECT DISTINCT district,business_area,community FROM transactions"))
     result = {}
-    for value in load_community_locations(cache_path).values():
+    cache = load_community_locations(cache_path)
+    for value in cache.get("locations", cache).values():
         identity = tuple(value.get(k) for k in ("district", "business_area", "community"))
         if identity not in allowed:
             continue
@@ -198,13 +199,13 @@ def validate_public_artifact(directory: Path) -> None:
         count, last = db.execute("SELECT COUNT(*), MAX(sale_date) FROM transactions").fetchone()
         if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("公开数据库完整性校验失败")
-        if not count or last >= 20250901:
+        if not count or last >= 20260102:
             raise ValueError("拒绝发布：数据库包含受限日期")
-        if db.execute("SELECT COUNT(*) FROM communities WHERE last_date >= 20250901").fetchone()[0]:
+        if db.execute("SELECT COUNT(*) FROM communities WHERE last_date >= 20260102").fetchone()[0]:
             raise ValueError("拒绝发布：小区统计包含受限日期")
         if metadata["cleaning"]["kept_rows"] != count:
             raise ValueError("公开元数据与数据行数不一致")
-    if metadata["date_max"] > "2025-08-31" or any(m > "2025-08" for m in metadata["monthly_counts"]):
+    if metadata["date_max"] > "2026-01-01" or any(m > "2026-01" for m in metadata["monthly_counts"]):
         raise ValueError("拒绝发布：元数据超出免费边界")
     if any(k in metadata for k in ("source", "source_counts", "merge_status_counts")):
         raise ValueError("拒绝发布：发现私有元数据")
@@ -227,7 +228,7 @@ def version_assets(directory: Path) -> None:
 def main() -> None:
     global OUTPUT, OUTPUT_DB
     if os.environ.get("PAGES_CUTOFF_DATE", PAID_FROM) != PAID_FROM or os.environ.get("ALLOW_PRIVATE_PAGES_EXPORT"):
-        raise ValueError("免费发布边界固定为 2025-09-01 之前，不接受私有导出覆盖")
+        raise ValueError("免费发布边界固定为 2026-01-02 之前，不接受私有导出覆盖")
     final = OUTPUT
     with tempfile.TemporaryDirectory(prefix="pages-stage-", dir=ROOT / ".private") as stage:
         free_db, _ = build_free_snapshot(SOURCE_DB, Path(stage) / "filtered")
@@ -252,7 +253,7 @@ def main() -> None:
             compressed = gzip.compress(OUTPUT_DB.read_bytes(), compresslevel=6, mtime=0)
             (OUTPUT / 'data/transactions.sqlite3.gz').write_bytes(compressed)
             metadata['pages']['database_gzip'] = {'path':'data/transactions.sqlite3.gz', 'bytes':len(compressed), 'sha256':hashlib.sha256(compressed).hexdigest()}
-            metadata["public_snapshot"] = {"cutoff_exclusive": PAID_FROM, "note": "免费快照含整个 2025 年 8 月；静态站点不能强制试用额度。"}
+            metadata["public_snapshot"] = {"cutoff_exclusive": PAID_FROM, "note": "免费快照截至 2026-01-01，1 月仅含 1 日。后续成交由服务器核验付费权益。"}
             (OUTPUT / "data/meta.json").write_text(json.dumps(metadata, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             subprocess.run(['node',str(ROOT / 'scripts/build_fast_pages.mjs'),str(OUTPUT)],check=True)
             from build_public_history import build as build_public_history

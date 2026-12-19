@@ -205,3 +205,25 @@ test('admin and pre-existing free trials need no code or quota; disabled admin i
   assert.equal((await view('admin','丙',id)).error,'community_locked');
   await db.query('update housing_private.super_admins set enabled=true where user_id=$1',[users.admin]);
 });
+
+test('Jan 1 remains public, Jan 2 requires payment even for previously claimed communities',async()=>{
+  await db.exec(await readFile(new URL('../supabase/migrations/202612200010_paid_after_jan01.sql',import.meta.url),'utf8'));
+  await db.exec(`insert into housing_private.transactions(id,community_id,sale_date,area,unit_price,sale_price)
+    values (5,1,'2026-01-01',80,39000,312),(6,1,'2026-01-02',80,38000,304),(7,4,'2026-01-01',80,39000,312)`);
+  const state=await access('alice');
+  assert.equal(state.free_through,'2026-01-01');
+  assert.equal(state.paid_from,'2026-01-02');
+  assert.equal(state.trial_limit,0);
+  assert.deepEqual(state.trial_communities,[]);
+  assert.equal((await claim('alice','甲')).code,'paid_required');
+  const rid='55555555-5555-4555-8555-555555555555';
+  assert.equal((await view('alice','甲',rid)).error,'community_locked');
+  await assert.rejects(records('alice','甲'),/community_locked/);
+  assert.equal((await view('buyer','仅旧数据',rid)).error,'no_new_data');
+  assert.equal((await view('buyer','甲',rid)).error,'view_quota_exhausted');
+  const dates=['2026-01-02','2026-08-29'];
+  assert.deepEqual((await view('admin','甲',rid)).transactions.map(t=>t.sale_date),dates);
+  await db.query("update housing_private.paid_tokens set max_views=null where redeemed_by=$1",[users.buyer]);
+  assert.deepEqual((await records('buyer','甲')).transactions.map(t=>t.sale_date),dates);
+  assert.deepEqual((await view('buyer','甲',rid)).transactions.map(t=>t.sale_date),dates);
+});

@@ -8,7 +8,7 @@ const storageKey='housing-auth-mehbviiakjcbfckonzqk-v2';
 const browserStorage=name=>{try{return window[name];}catch{return null;}};
 const sessionStore=createAuthStorage({local:browserStorage('localStorage'),session:browserStorage('sessionStorage'),key:storageKey,legacyKey:'sb-mehbviiakjcbfckonzqk-auth-token'});
 const client=createClient(url,publicKey,{auth:{storageKey,storage:sessionStore.storage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false},global:{fetch:(url,options)=>fetch(url,{...options,cache:'no-store',signal:options?.signal||AbortSignal.timeout(15000)})}});
-window.HousingCloud={client,sessionStore,communityHistory,latestMonth:'2026-08',
+window.HousingCloud={client,sessionStore,communityHistory,latestMonth:'2026-11',
   async validateViews(market,community){const {data,error}=await client.rpc('housing_validate_views',{p_market:market,p_community:community});if(error)throw error;if(data?.error)throw Error(data.error);return data;},
   async marketReport(params,requestId){
     const {data:{session},error}=await client.auth.getSession();

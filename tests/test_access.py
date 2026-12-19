@@ -81,7 +81,7 @@ class HTTPAccessTests(unittest.TestCase):
                 area REAL,listing_price REAL,sale_price REAL,unit_price REAL,cycle_days INTEGER,discount_rate REAL,
                 url TEXT,source_name TEXT,source_record_id TEXT,location_confidence TEXT)""")
             for name in ("甲", "乙", "丙"):
-                for day in ("2025-07-31", "2025-08-31", "2025-09-01", "2026-08-29"):
+                for day in ("2025-07-31", "2026-01-01", "2026-01-02", "2026-08-29"):
                     db.execute("INSERT INTO transactions VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (day,day[:7],"朝阳","测试",name,"2室","2室","南","中",80,500,450,56250,30,-.1,"","测试",name+day,"高"))
         meta = root / "meta.json"
@@ -170,13 +170,13 @@ class HTTPAccessTests(unittest.TestCase):
 
     def test_date_snapshot_and_bypass(self):
         with sqlite3.connect(self.free_db) as db:
-            self.assertEqual(db.execute("SELECT COUNT(*),MAX(sale_date) FROM transactions").fetchone(), (6,"2025-08-31"))
+            self.assertEqual(db.execute("SELECT COUNT(*),MAX(sale_date) FROM transactions").fetchone(), (6,"2026-01-01"))
         self.assertNotIn(b"2026-08-29", self.free_db.read_bytes())
         status, meta = self.request("/api/meta")
-        self.assertEqual(status,200); self.assertEqual(meta["date_max"],"2025-08-31")
+        self.assertEqual(status,200); self.assertEqual(meta["date_max"],"2026-01-01")
         self.assertNotIn("source",meta)
         for endpoint in ("analyze","trend","community-heatmap"):
-            status,result = self.request(f"/api/{endpoint}?end_month=2025-09")
+            status,result = self.request(f"/api/{endpoint}?end_month=2026-02")
             self.assertEqual(status,403)
         self.assertEqual(self.request("/api/analyze?end_month=2025-08&base_end=2026-08")[0],403)
         for path in ("/data/transactions.sqlite3","/../.private/access.sqlite3","/config/amap.local.json","/pages-data.js"):
@@ -186,7 +186,7 @@ class HTTPAccessTests(unittest.TestCase):
         self.request("/api/access")
         status, detail = self.request(self.detail_path("甲"))
         self.assertEqual(status,200)
-        self.assertEqual(detail["summary"]["last_date"],"2025-08-31")
+        self.assertEqual(detail["summary"]["last_date"],"2026-01-01")
         for name in ("甲","甲","乙"):
             status,result = self.request("/api/access/trial", {"district":"朝阳","business_area":"测试","community":name})
             self.assertEqual(status,200)
@@ -194,11 +194,11 @@ class HTTPAccessTests(unittest.TestCase):
             self.assertEqual(status,200); self.assertEqual(detail["summary"]["last_date"],"2026-08-29")
         self.assertEqual(self.request("/api/access")[1]["trial_used"],2)
         self.assertEqual(self.request("/api/access/trial", {"district":"朝阳","business_area":"测试","community":"丙"})[0],402)
-        self.assertEqual(self.request(self.detail_path("丙"))[1]["summary"]["last_date"],"2025-08-31")
-        self.assertEqual(self.request("/api/meta")[1]["date_max"],"2025-08-31")
+        self.assertEqual(self.request(self.detail_path("丙"))[1]["summary"]["last_date"],"2026-01-01")
+        self.assertEqual(self.request("/api/meta")[1]["date_max"],"2026-01-01")
         status,result=self.request("/api/communities?"+urlencode({"q":"丙"}))
         self.assertEqual(result["results"][0]["transaction_count"],2)
-        self.assertEqual(result["results"][0]["last_date"],"2025-08-31")
+        self.assertEqual(result["results"][0]["last_date"],"2026-01-01")
 
     def test_paid_free_cache_separation_revoke_csrf(self):
         self.request("/api/access")
@@ -209,8 +209,8 @@ class HTTPAccessTests(unittest.TestCase):
         self.assertEqual(self.request("/api/meta")[1]["date_max"],"2026-08-29")
         self.assertEqual(self.request(self.detail_path("丙"))[0],200)
         self.store.revoke(issued["id"])
-        self.assertEqual(self.request("/api/meta")[1]["date_max"],"2025-08-31")
-        self.assertEqual(self.request(self.detail_path("丙"))[1]["summary"]["last_date"],"2025-08-31")
+        self.assertEqual(self.request("/api/meta")[1]["date_max"],"2026-01-01")
+        self.assertEqual(self.request(self.detail_path("丙"))[1]["summary"]["last_date"],"2026-01-01")
         self.assertEqual(self.request("/api/access/logout", {})[0],200)
         self.assertEqual(self.request("/api/access")[1]["tier"],"free")
 
@@ -229,8 +229,8 @@ class HTTPAccessTests(unittest.TestCase):
             self.assertNotIn(VISITOR_COOKIE,self.cookies)
             for name in ("甲","乙","丙"):
                 detail = self.request(self.detail_path(name))[1]
-                self.assertEqual(detail["summary"]["last_date"],"2025-08-31")
-                self.assertTrue(all(x["sale_date"] <= "2025-08-31" for x in detail["transactions"]))
+                self.assertEqual(detail["summary"]["last_date"],"2026-01-01")
+                self.assertTrue(all(x["sale_date"] <= "2026-01-01" for x in detail["transactions"]))
             self.assertEqual(self.request("/api/access/trial", {"district":"朝阳","business_area":"测试","community":"甲"})[0],503)
             self.assertEqual(self.request("/api/access/unlock", {"token":issued["token"]})[0],503)
             self.assertEqual(self.request("/api/access")[1]["trial_used"],0)

@@ -42,7 +42,7 @@ test('worker serves presets and community shards without loading SQLite, with cu
   const initializing=call('initialize');
   const analyzing=call('analyze','level=district&limit=500');
   const meta=await initializing,result=await analyzing;
-  assert.equal(meta.date_max,'2025-08-31');assert.equal(meta.cleaning.kept_rows,445034);
+  assert.equal(meta.date_max,'2026-01-01');assert.equal(meta.cleaning.kept_rows,463664);
   assert.ok(progress.some(p=>p.includes('无需下载整库')));
   assert.ok(result.rows.length>3);assert.ok(result.rows.length<=500);assert.equal(result.config.limit,500);
   assert.ok(result.rows.every(r=>r.current_volume>=10&&r.base_volume>=10));
@@ -51,7 +51,7 @@ test('worker serves presets and community shards without loading SQLite, with cu
   const communities=await call('searchCommunities','q=阳光南里');assert.ok(communities.results.length);
   const item=communities.results[0];
   const details=await call('communityDetail',new URLSearchParams({district:item.district,business_area:item.business_area,community:item.community}).toString());
-  assert.ok(details.transactions.length);assert.ok(details.transactions.every(t=>t.sale_date<='2025-08-31'));
+  assert.ok(details.transactions.length);assert.ok(details.transactions.every(t=>t.sale_date<='2026-01-01'));
   assert.ok(!fetched.some(p=>p.includes('sqlite3')||p.includes('wasm')));
   assert.ok(!imports.some(p=>p.includes('wasm')));
   const before=fetched.length;

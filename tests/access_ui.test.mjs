@@ -40,28 +40,32 @@ test('only foreground recent activity renews retention; cross-tab refresh does n
     w.testAccess.setActivity(Date.now()+60000);await w.refreshAccess();const count=f.touches();assert.ok(count>0);
     w.testAccess.setActivity(0);await w.refreshAccess();assert.equal(f.touches(),count);
     Object.defineProperty(w.document,'hidden',{value:true,configurable:true});w.testAccess.setActivity(Date.now()+60000);await w.refreshAccess();assert.equal(f.touches(),count);
-    await w.requestLatest(item);await q('trialConfirm').onclick();assert.match(q('transactionBody').textContent,/2026/);
+    f.paid(new Date(Date.now()+60000).toISOString());await w.refreshAccess();await w.requestLatest(item);assert.match(q('transactionBody').textContent,/2026/);
     store.touch();w.dispatchEvent(new w.StorageEvent('storage',{key:f.sessionKey}));assert.match(q('transactionBody').textContent,/2026/);
     store.clear();w.dispatchEvent(new w.StorageEvent('storage',{key:f.sessionKey+':epoch'}));assert.doesNotMatch(q('transactionBody').textContent,/2026/);assert.equal(q('emailLoginPanel').hidden,false);
   }finally{f.d.window.close();}
 });
-test('anonymous history never consumes quota; verified unlock is explicit; third stays free; logout clears new rows',async()=>{
-  const f=fixture(),{w,q}=f;await new Promise(r=>setImmediate(r));
-  await w.openCommunity(item);assert.match(q('transactionBody').textContent,/2025-08-31/);assert.equal(f.claims(),0);
-  await w.requestLatest(item);assert.equal(q('accessDialog').open,true);assert.equal(f.claims(),0);
-  q('accessDialog').close();f.login();await w.refreshAccess();await w.requestLatest(item);assert.equal(q('trialDialog').open,true);assert.equal(f.claims(),0);
-  await q('trialConfirm').onclick();assert.equal(f.claims(),1);assert.match(q('transactionBody').textContent,/2026-08-29/);
-  await w.openCommunity(item);assert.equal(f.claims(),1);
-  await w.requestLatest(second);await q('trialConfirm').onclick();assert.equal(f.claims(),2);
-  await w.openCommunity(third);assert.doesNotMatch(q('transactionBody').textContent,/2026/);await w.requestLatest(third);assert.equal(f.claims(),2);assert.match(q('accessError').textContent,/已用完/);
-  await w.openCommunity(item);await q('logoutAccess').onclick();assert.doesNotMatch(q('transactionBody').textContent,/2026/);assert.match(q('transactionBody').textContent,/2025/);f.d.window.close();
+test('anonymous and registered visitors see only public history, including with stale trial metadata',async()=>{
+  const f=fixture(),{w,q}=f;try{
+    await new Promise(r=>setImmediate(r));await w.openCommunity(item);
+    assert.match(q('transactionBody').textContent,/2025-08-31/);
+    await w.requestLatest(item);assert.equal(q('accessDialog').open,true);
+    q('accessDialog').close();f.login();const rpc=w.HousingCloud.rpc;
+    w.HousingCloud.rpc=async(name,args)=>name==='housing_access'?{...await rpc(name,args),trial_communities:[item]}:rpc(name,args);
+    await w.refreshAccess();await w.openCommunity(item);await w.requestLatest(item);
+    assert.equal(q('accessDialog').open,true);assert.equal(f.claims(),0);
+    assert.match(q('accessError').textContent,/付费/);assert.doesNotMatch(q('transactionBody').textContent,/2026/);
+    q('accessDialog').close();f.paid(new Date(Date.now()+60000).toISOString());await w.refreshAccess();
+    await w.openCommunity(item);assert.match(q('transactionBody').textContent,/2026-08-29/);
+    await q('logoutAccess').onclick();assert.doesNotMatch(q('transactionBody').textContent,/2026/);
+  }finally{f.d.window.close();}
 });
 test('expired paid access clears private records without a server roundtrip',async()=>{
   const f=fixture(),{w,q}=f;await new Promise(r=>setImmediate(r));f.login();f.paid(new Date(Date.now()+30000).toISOString());await w.refreshAccess();await w.openCommunity(third);assert.match(q('transactionBody').textContent,/2026/);
   w.testAccess.setExpiry(new Date(Date.now()-1).toISOString());w.expirePaidView();await new Promise(r=>setImmediate(r));assert.doesNotMatch(q('transactionBody').textContent,/2026/);assert.match(q('transactionBody').textContent,/2025/);f.d.window.close();
 });
 test('a late private-data response after logout cannot repaint the chart',async()=>{
-  const f=fixture(),{w,q}=f;await new Promise(r=>setImmediate(r));f.login();await w.refreshAccess();await w.requestLatest(item);await q('trialConfirm').onclick();
+  const f=fixture(),{w,q}=f;await new Promise(r=>setImmediate(r));f.login();await w.refreshAccess();f.paid(new Date(Date.now()+60000).toISOString());await w.refreshAccess();await w.requestLatest(item);
   const rpc=w.HousingCloud.rpc;let release,started;const pending=new Promise(r=>started=r);w.HousingCloud.rpc=(name,args)=>name==='housing_view_community'?new Promise(r=>{release=r;started();}):rpc(name,args);
   const loading=w.openCommunity(item);await pending;await w.logout();release({transactions:[{...row,id:1,sale_date:'2026-08-29'}]});await loading;assert.doesNotMatch(q('transactionBody').textContent,/2026/);assert.match(q('transactionBody').textContent,/2025/);f.d.window.close();
 });
@@ -80,14 +84,14 @@ test('free search returns immediately without waiting for cloud; missing names q
 test('leaving a community clears the selection and old private chart state',async()=>{
   const f=fixture();await new Promise(r=>setImmediate(r));await f.w.openCommunity(item);f.w.closeCommunityView();assert.equal(f.w.testAccess.selection(),null);assert.equal(f.w.state.community,null);assert.equal(f.q('communityDetail').hidden,true);f.d.window.close();
 });
-test('prominent trial CTA opens registration without claiming a community and reflects account state',async()=>{
+test('paid CTA opens registration without claiming a community and reflects account state',async()=>{
   const f=fixture(),{w,q}=f;try{
     await new Promise(r=>setImmediate(r));
-    assert.match(q('accessHeadline').textContent,/免费试用 2 个小区/);
-    assert.match(q('openAccess').textContent,/免费注册/);q('openAccess').click();
+    assert.match(q('accessHeadline').textContent,/2026 年 1 月 1 日/);
+    assert.match(q('openAccess').textContent,/登录/);q('openAccess').click();
     assert.equal(q('accessDialog').open,true);assert.equal(f.claims(),0);
     assert.equal(w.document.activeElement.id,'loginEmail');q('accessDialog').close();
-    f.login();await w.refreshAccess();assert.match(q('accessHeadline').textContent,/还可免费解锁 2/);
+    f.login();await w.refreshAccess();assert.match(q('accessHeadline').textContent,/免费查至/);
     f.paid(new Date(Date.now()+60000).toISOString());await w.refreshAccess();
     assert.match(q('accessHeadline').textContent,/最新小区成交已解锁/);
     assert.match(q('openAccess').textContent,/我的账号/);
@@ -124,7 +128,12 @@ test('free switch or logout discards a late market result, and validation revoke
   w.HousingCloud.marketReport=async()=>({report:{config:{end_month:'2026-08'}},access:{tier:'paid',expires_at:new Date(Date.now()+60000).toISOString(),trial_communities:[]}});await w.requestLatestMarket();w.HousingCloud.validateViews=async()=>({market_valid:false,community_valid:true});await w.checkAccess();assert.notEqual(w.state.marketMode,'latest');
  }finally{f.d.window.close();}
 });
-test('community public lookup is clamped to free history even when trial quota is exhausted',async()=>{
- const f=fixture(),{w,q}=f;try{await new Promise(r=>setImmediate(r));f.login();await w.refreshAccess();await w.requestLatest(item);await q('trialConfirm').onclick();await w.requestLatest(second);await q('trialConfirm').onclick();await w.openCommunity(third);const url=f.publicRequests.filter(x=>x.includes('/api/community?')).at(-1);assert.match(url,/end_month=2025-08/);assert.doesNotMatch(url,/end_month=2026/);assert.match(q('transactionBody').textContent,/2025-08-31/);
+test('community public lookup is clamped to free history for a registered account',async()=>{
+ const f=fixture(),{w,q}=f;try{
+  await new Promise(r=>setImmediate(r));f.login();await w.refreshAccess();
+  w.state.meta.default_end_month='2025-12';w.state.meta.max_month='2026-01';
+  await w.openCommunity(third);
+  const url=f.publicRequests.filter(x=>x.includes('/api/community?')).at(-1);
+  assert.match(url,/end_month=2025-12/);assert.match(q('transactionBody').textContent,/2025-08-31/);
  }finally{f.d.window.close();}
 });

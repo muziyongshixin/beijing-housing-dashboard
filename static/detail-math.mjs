@@ -9,7 +9,7 @@ export function quantile(values, metric='median') {
 export function monthShift(month,n){const[y,m]=month.split('-').map(Number),v=y*12+m-1+n;return `${Math.floor(v/12)}-${String((v%12+12)%12+1).padStart(2,'0')}`;}
 function months(a,b){const r=[];for(let m=a;m<=b;m=monthShift(m,1))r.push(m);return r;}
 export function communityHistory(item,oldRows,newRows,inputConfig,latestMonth){
-  const rows=[...oldRows.filter(r=>r.sale_date<='2025-08-31'),...newRows.filter(r=>r.sale_date>='2025-09-01')]
+  const rows=[...oldRows.filter(r=>r.sale_date<='2026-01-01'),...newRows.filter(r=>r.sale_date>='2026-01-02')]
     .map(r=>({...r,listing_unit_price:r.listing_price>0&&r.area>0?r.listing_price*10000/r.area:null}))
     .sort((a,b)=>a.sale_date.localeCompare(b.sale_date)||(a.id||0)-(b.id||0));
   if(!rows.length)throw new Error('该小区在当前权限范围内暂无成交记录');

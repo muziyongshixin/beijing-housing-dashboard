@@ -10,8 +10,8 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 
-FREE_THROUGH = "2025-08-31"
-PAID_FROM = "2025-09-01"
+FREE_THROUGH = "2026-01-01"
+PAID_FROM = "2026-01-02"
 PRIVATE_DIR = Path(__file__).resolve().parent / ".private"
 COOKIE_NAME = "housing_session"
 VISITOR_COOKIE = "housing_visitor"

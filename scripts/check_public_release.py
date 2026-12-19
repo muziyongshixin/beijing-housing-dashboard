@@ -50,7 +50,7 @@ def check_fast(directory, meta):
         if isinstance(value, dict):
             for key, item in value.items():
                 if key in ("month","end_month","current_end","base_end") and isinstance(item,str):
-                    assert item <= "2025-08", "Public preset exceeds free cutoff"
+                    assert item <= "2026-01", "Public preset exceeds free cutoff"
                 check_dates(item)
         elif isinstance(value,list):
             for item in value: check_dates(item)
@@ -73,7 +73,7 @@ def check_history(directory, meta):
     if not manifest_path.exists():
         return set()  # Legacy test fixture without server-side monthly inputs.
     manifest = json.loads(manifest_path.read_text())
-    assert manifest['schema'] == 1 and manifest['through'] == '2025-08-31'
+    assert manifest['schema'] == 1 and manifest['through'] == '2026-01-01'
     assert manifest['source_sha256'] == meta['pages']['database_sha256']
     allowed = {'data/history/manifest.json'}
     def read(ref):
@@ -96,7 +96,7 @@ def check_history(directory, meta):
             expected.setdefault(month,[]).append([month,ids[c],a,p,y,d,r])
     assert set(expected) == set(manifest['months'])
     for month,ref in manifest['months'].items():
-        assert month <= '2025-08' and read(ref) == expected[month], 'History differs from free database'
+        assert month <= '2026-01' and read(ref) == expected[month], 'History differs from free database'
     assert set(manifest.get('years', {})) == {month[:4] for month in expected}
     for year,ref in manifest.get('years', {}).items():
         assert read(ref) == [row for month in sorted(expected) if month.startswith(year) for row in expected[month]], 'Annual history differs from free database'
@@ -112,13 +112,13 @@ def check(root=ROOT):
         raise ValueError("私有文件被 Git 跟踪：" + ", ".join(leaked))
     with sqlite3.connect((root / "docs/data/transactions.sqlite3").as_uri() + "?mode=ro", uri=True) as db:
         count, last = db.execute("SELECT COUNT(*),MAX(sale_date) FROM transactions").fetchone()
-        assert count > 0 and last <= 20250831, "公开数据库超过免费日期边界"
+        assert count > 0 and last <= 20260101, "公开数据库超过免费日期边界"
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "公开数据库损坏"
-        assert db.execute("SELECT COUNT(*) FROM communities WHERE last_date>20250831").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM communities WHERE last_date>20260101").fetchone()[0] == 0
     meta = json.loads((root / "docs/data/meta.json").read_text())
     assert meta['pages']['database_sha256'] == hashlib.sha256((root / 'docs/data/transactions.sqlite3').read_bytes()).hexdigest(), '公开数据库版本哈希不一致'
-    assert meta["date_max"] <= "2025-08-31" and meta["cleaning"]["kept_rows"] == count
-    assert all(month <= "2025-08" for month in meta.get("monthly_counts", {}))
+    assert meta["date_max"] <= "2026-01-01" and meta["cleaning"]["kept_rows"] == count
+    assert all(month <= "2026-01" for month in meta.get("monthly_counts", {}))
     assert not {"source", "source_counts", "merge_status_counts"} & meta.keys(), "包含私有源元数据"
     with sqlite3.connect((root / "docs/data/transactions.sqlite3").as_uri() + "?mode=ro", uri=True) as db:
         identities = set(db.execute("SELECT d.name,b.name,c.name FROM communities c JOIN business_areas b ON b.id=c.business_area_id JOIN districts d ON d.id=b.district_id"))

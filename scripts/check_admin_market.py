@@ -114,14 +114,14 @@ def main():
         assert before["is_admin"] is True and before["tier"] == "admin", "administrator bypass missing"
 
         request_id = str(uuid.uuid4())
-        params = {"end_month": "2026-08", "window": 6, "compare": "adjacent", "metric": "median"}
+        params = {"end_month": "2026-11", "window": 6, "compare": "adjacent", "metric": "median"}
         _, first = request(
             "/functions/v1/market-report",
             body={"params": params, "request_id": request_id},
             token=access_token,
         )
         report = first["report"]
-        assert report["data_through"] == "2026-08-29"
+        assert report["data_through"] == "2026-11-09"
         assert report["benchmark"]["current_volume"] > 0
         assert first["charged"] is False and first["access"]["is_admin"] is True
 
@@ -130,25 +130,25 @@ def main():
             body={"params": params, "request_id": request_id},
             token=access_token,
         )
-        assert retry["charged"] is False and retry["report"]["data_through"] == "2026-08-29"
+        assert retry["charged"] is False and retry["report"]["data_through"] == "2026-11-09"
         _, after = request("/rest/v1/rpc/housing_access", body={}, token=access_token)
         assert after["is_admin"] is True
         assert before.get("remaining_views") == after.get("remaining_views")
-        print("Administrator latest-market smoke passed: 2026-08-29, retry idempotent, no charge", flush=True)
+        print("Administrator latest-market smoke passed: 2026-11-09, retry idempotent, no charge", flush=True)
         try:
             request('/functions/v1/market-compute', token=access_token, body={})
             raise AssertionError('internal worker accepted a user token')
         except RuntimeError as error:
             assert 'HTTP 401' in str(error)
         for extra in [
-            {'window': 24, 'compare': 'custom', 'base_start': '2018-01', 'base_end': '2026-08', 'metric': 'mean'},
+            {'window': 24, 'compare': 'custom', 'base_start': '2018-01', 'base_end': '2026-11', 'metric': 'mean'},
             {'window': 24, 'compare': 'yoy'},
             {'compare': 'custom', 'base_start': '2018-04', 'base_end': '2018-09'},
             {'metric': 'p60', 'district': '海淀', 'business_area': '中关村', 'rooms': '2室', 'area_min': 50, 'area_max': 100},
         ]:
             started = time.monotonic()
             result = market(access_token, extra)
-            assert result['report']['data_through'] == '2026-08-29' and result['charged'] is False
+            assert result['report']['data_through'] == '2026-11-09' and result['charged'] is False
             assert len(result['report']['trends']['全部']['points']) == 48
             print(f"Administrator scenario passed: {extra}, {time.monotonic()-started:.2f}s", flush=True)
 

@@ -316,7 +316,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 raise ValueError("请求必须为 JSON 对象")
             if parsed.path.startswith("/api/access/"):
                 if not self.legacy_access or not self.access_store:
-                    return self.send_json({"error": "邮箱账号服务尚未接通；截至 2025-08-31 的历史记录可直接查看", "code": "account_backend_not_ready"}, 503)
+                    return self.send_json({"error": "邮箱账号服务尚未接通；截至 2026-01-01 的历史记录可直接查看", "code": "account_backend_not_ready"}, 503)
                 if parsed.path == "/api/access/trial":
                     if self.entitlement()["tier"] == "paid":
                         return self.send_json({"ok": True, "access": self.entitlement()})
