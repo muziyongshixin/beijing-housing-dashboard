@@ -807,6 +807,48 @@
     }
   });
 
+  // static/public-download.js
+  globalThis.readPublicSnapshot = async function(path, sha, primary) {
+    const local = new AbortController();
+    const run = () => primary(local.signal);
+    if (!["liyongzhi.xyz", "muziyongshixin.github.io"].includes(globalThis.location?.hostname) || !/^data\/(transactions\.sqlite3|(?:bj|sh)-explorer\.json)\.gz$/.test(path) || !/^[a-f0-9]{64}$/.test(sha) || !globalThis.crypto?.subtle || !Promise.any) return run();
+    const other = new AbortController();
+    let delay, deadline, start2;
+    const ready = new Promise((resolve) => {
+      start2 = resolve;
+      delay = setTimeout(resolve, 1250);
+    });
+    const mirror = async () => {
+      await ready;
+      if (other.signal.aborted) throw Error("cancelled");
+      deadline = setTimeout(() => other.abort(), 6e4);
+      const response = await fetch(
+        "https://raw.githubusercontent.com/muziyongshixin/beijing-housing-dashboard/main/docs/" + path,
+        { credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", signal: other.signal }
+      );
+      if (response.status !== 200) throw Error("snapshot_unavailable");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      if (Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("") !== sha)
+        throw Error("snapshot_mismatch");
+      return bytes;
+    };
+    try {
+      return await Promise.any([run().catch((error) => {
+        start2();
+        throw error;
+      }), mirror()]);
+    } catch (error) {
+      throw error.errors?.[0] || error;
+    } finally {
+      clearTimeout(delay);
+      clearTimeout(deadline);
+      local.abort();
+      other.abort();
+      start2();
+    }
+  };
+
   // static/explorer/trend.js
   var import_chart = __toESM(require_chart());
   var import_market = __toESM(require_market());
@@ -1403,19 +1445,26 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     const pending = /* @__PURE__ */ new Map();
     async function fetchIndex(id, summary) {
       const file = id + (summary ? "-city" : "-explorer");
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6e4);
-      try {
-        const res = await fetch(`./data/${file}.json.gz`, { signal: controller.signal });
-        if (!res.ok) throw Error("数据目录加载失败");
-        const bytes = await res.arrayBuffer();
-        const body = new Uint8Array(bytes)[0] === 31 ? new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))) : new Response(bytes);
-        const obj = await body.json();
-        if (!summary) obj.map = new Map(obj.homes.map((h) => [h[0], h]));
-        return obj;
-      } finally {
-        clearTimeout(timer);
-      }
+      const path = `data/${file}.json.gz`;
+      const sha = summary ? "" : header.dataset[id];
+      const fetchLocal = async (signal) => {
+        const controller = new AbortController(), cancel = () => controller.abort();
+        signal.addEventListener("abort", cancel);
+        const timer = setTimeout(cancel, 6e4);
+        try {
+          const res = await fetch("./" + path + (sha ? "?v=" + sha : ""), { signal: controller.signal });
+          if (!res.ok) throw Error("数据目录加载失败");
+          return new Uint8Array(await res.arrayBuffer());
+        } finally {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", cancel);
+        }
+      };
+      const bytes = await globalThis.readPublicSnapshot(path, sha, fetchLocal);
+      const body = bytes[0] === 31 ? new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))) : new Response(bytes);
+      const obj = await body.json();
+      if (!summary) obj.map = new Map(obj.homes.map((h) => [h[0], h]));
+      return obj;
     }
     async function load(summary = false) {
       const id = city, key = summary ? id + "-city" : id;

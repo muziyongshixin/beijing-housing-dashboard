@@ -13,7 +13,7 @@
       const controller=new AbortController(), abort=()=>controller.abort();
       if(part?.signal.aborted)throw Error('数据加载超时，请重试。');
       part?.signal.addEventListener('abort',abort);
-      const timer=setTimeout(abort,timeout);
+      let timer=setTimeout(abort,timeout);
       try {
         const options={cache,signal:controller.signal};
         if(part){
@@ -44,6 +44,7 @@
         }
         while(true){
           const {done,value}=await reader.read();if(done)break;
+          if(part){clearTimeout(timer);timer=setTimeout(abort,timeout);}
           loaded+=value.length;
           if(expected&&loaded>expected)throw Error('数据长度不一致，请重试。');
           chunks.push(value);
@@ -60,10 +61,14 @@
   }
 
   const blockSize=512*1024;
-  async function downloadDatabase(path,total,progress) {
-    const batch=new AbortController(),timer=setTimeout(()=>batch.abort(),180000);
+  async function downloadDatabase(path,total,progress,signal) {
+    const batch=new AbortController(),cancel=()=>batch.abort();
+    signal?.addEventListener('abort',cancel);
+    // Keep the idle deadline bounded without aborting a progressing transfer.
+    let timer=setTimeout(cancel,180000);
+    const limit=setTimeout(cancel,900000);
     const read=start=>readBytes(path,{
-      cache:'no-store',timeout:start===0?90000:30000,progress,
+      cache:'no-store',timeout:90000,progress,
       part:{start,end:Math.min(start+blockSize,total)-1,total,signal:batch.signal},
     });
     try {
@@ -77,13 +82,18 @@
         while(next<total){
           const start=next;next+=blockSize;
           const chunk=await read(start);
+          clearTimeout(timer);timer=setTimeout(cancel,180000);
           bytes.set(chunk,start);loaded+=chunk.length;
           progress(loaded,total);
         }
       }
       await Promise.all(Array.from({length:Math.min(6,Math.ceil((total-next)/blockSize))},worker));
       return bytes;
-    } finally {clearTimeout(timer);batch.abort();}
+    } finally {
+      clearTimeout(timer);clearTimeout(limit);
+      signal?.removeEventListener('abort',cancel);
+      batch.abort();
+    }
   }
 
   async function databaseBytes(ref,compressed,progress) {
@@ -109,7 +119,8 @@
         await cache.delete(path);
       }
     } catch {} // Private browsing and quota limits can disable CacheStorage.
-    const bytes=await downloadDatabase(path,ref.bytes,progress);
+    const download=signal=>downloadDatabase(path,ref.bytes,progress,signal);
+    const bytes=await (self.readPublicSnapshot?self.readPublicSnapshot(ref.path,ref.sha256,download):download());
     if(!await valid(bytes))throw Error('公开数据库校验失败，请刷新后重试。');
     if(cache)try {
       const url=new URL(path,self.location.href);

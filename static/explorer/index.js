@@ -1,3 +1,4 @@
+import '../public-download.js'
 import {review} from './review'
 import {esc,fmt,pct,plot,seg,periods,monthShift,byMonth,releasePlot} from './trend'
 import {openBudget,budgetList} from './budget'
@@ -75,17 +76,23 @@ function start(){
  const pending=new Map()
  async function fetchIndex(id,summary){
    const file=id+(summary?'-city':'-explorer')
-   const controller=new AbortController()
-   const timer=setTimeout(()=>controller.abort(),60000)
-   try{
-     const res=await fetch(`./data/${file}.json.gz`,{signal:controller.signal})
-     if(!res.ok)throw Error('数据目录加载失败')
-     const bytes=await res.arrayBuffer()
-     const body=new Uint8Array(bytes)[0]===31?new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))):new Response(bytes)
-     const obj=await body.json()
-     if(!summary)obj.map=new Map(obj.homes.map(h=>[h[0],h]))
-     return obj
-   }finally{clearTimeout(timer)}
+   const path=`data/${file}.json.gz`
+   const sha=summary?'':header.dataset[id]
+   const fetchLocal=async signal=>{
+     const controller=new AbortController(),cancel=()=>controller.abort()
+     signal.addEventListener('abort',cancel)
+     const timer=setTimeout(cancel,60000)
+     try{
+       const res=await fetch('./'+path+(sha?'?v='+sha:''),{signal:controller.signal})
+       if(!res.ok)throw Error('数据目录加载失败')
+       return new Uint8Array(await res.arrayBuffer())
+     }finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
+   }
+   const bytes=await globalThis.readPublicSnapshot(path,sha,fetchLocal)
+   const body=bytes[0]===31?new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))):new Response(bytes)
+   const obj=await body.json()
+   if(!summary)obj.map=new Map(obj.homes.map(h=>[h[0],h]))
+   return obj
  }
  async function load(summary=false){
    const id=city,key=summary?id+'-city':id

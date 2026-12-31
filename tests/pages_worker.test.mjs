@@ -214,3 +214,37 @@ test('the overall database deadline cancels parallel downloads and a later call 
   assert.equal(w.calls.length,7);assert.equal(aborted,6);assert.equal(w.opened(),0);
   stalled=false;await w.run();assert.equal(w.opened(),1);
 });
+
+test('only known public snapshot files may use the repository, verified against the published digest', async()=>{
+  const hashes = name=>createHash('sha256').update(readFileSync(resolve(root,name))).digest('hex');
+  const page = readFileSync(resolve(root,'index.html'),'utf8');
+  for(const city of ['bj','sh'])assert.ok(page.includes(`data-${city}="${hashes('data/'+city+'-explorer.json.gz')}"`));
+  assert.ok(readFileSync(resolve(root,'pages-worker.js'),'utf8').includes('./public-download.js?v='+hashes('public-download.js').slice(0,16)));
+  let requests=0,stale=false,aborted=false;
+  const ctx=vm.createContext({
+    location:{hostname:'liyongzhi.xyz'},AbortController,crypto:webcrypto,Uint8Array,clearTimeout,
+    setTimeout:(fn,ms)=>setTimeout(fn,ms===1250?0:ms),
+    fetch:async(url,opts)=>{
+      requests++;
+      assert.equal(url,'https://raw.githubusercontent.com/muziyongshixin/beijing-housing-dashboard/main/docs/'+file);
+      assert.equal(opts.credentials,'omit');
+      assert.equal(opts.referrerPolicy,'no-referrer');
+      return new Response(stale?Buffer.of(0):zipped);
+    }
+  });
+  vm.runInContext(readFileSync(resolve(root,'public-download.js'),'utf8'),ctx);
+  const read=ctx.readPublicSnapshot;
+  for(const path of ['data/transactions.sqlite3','data/private.json.gz',file+'?v=test','../'+file]){
+    assert.equal(await read(path,sha,async()=>7),7);
+  }
+  assert.equal(await read(file,sha,async()=>9),9);
+  assert.equal(requests,0);
+  const bytes=await read(file,sha,signal=>new Promise((resolve,reject)=>{
+    signal.addEventListener('abort',()=>{aborted=true;reject(Error('cancelled'));});
+  }));
+  assert.ok(aborted);
+  assert.ok(zipped.equals(bytes));
+  stale=true;
+  await assert.rejects(read(file,sha,async()=>{throw Error('primary unavailable');}),/primary unavailable/);
+  assert.equal(requests,2);
+});

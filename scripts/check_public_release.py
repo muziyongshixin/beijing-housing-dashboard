@@ -231,7 +231,7 @@ def check(root=ROOT):
         assert identity in identities and key == "|".join(identity), "公开坐标包含非免费小区"
         assert set(value) <= {"district", "business_area", "community", "name", "address", "lng", "lat", "coordinate_system", "status"}, "公开坐标包含未审核字段"
         assert 115.4 <= value["lng"] <= 117.6 and 39.4 <= value["lat"] <= 41.1
-    allowed = {"zh.js", "zh.css", "zh-macro.js", "zh-macro.css", "beijing.jpg", "index.html", "app.js", "location-cache.js", "access.js", "analytics.js", "admin.html", "admin.js", "admin.css", "pages-data.js", "pages-client.js", "pages-worker.js", "styles.css", "product.css", "product.js", "cloud.js", "beijing-districts.geojson", ".nojekyll", "CNAME", "data/meta.json", "data/community-locations.json", "data/transactions.sqlite3", "vendor/sql-wasm.js", "vendor/sql-wasm.wasm"}
+    allowed = {"zh.js", "zh.css", "zh-macro.js", "zh-macro.css", "beijing.jpg", "index.html", "app.js", "location-cache.js", "access.js", "analytics.js", "admin.html", "admin.js", "admin.css", "public-download.js", "pages-data.js", "pages-client.js", "pages-worker.js", "styles.css", "product.css", "product.js", "cloud.js", "beijing-districts.geojson", ".nojekyll", "CNAME", "data/meta.json", "data/community-locations.json", "data/transactions.sqlite3", "vendor/sql-wasm.js", "vendor/sql-wasm.wasm"}
     allowed.update(check_explorer(root / "docs", meta))
     allowed.update(check_fast(root / "docs", meta))
     assert (root / "docs/data/history/manifest.json").is_file(), "丢失公开历史清单"

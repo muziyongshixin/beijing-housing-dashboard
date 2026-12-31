@@ -44,7 +44,7 @@ SQLJS_FILES = {
 
 def reset_output() -> None:
     OUTPUT.mkdir(exist_ok=True)
-    for name in ("zh.js", "zh.css", "zh-macro.js", "zh-macro.css", "beijing.jpg", "index.html", "app.js", "location-cache.js", "access.js", "analytics.js", "admin.html", "admin.js", "admin.css", "pages-data.js", "pages-client.js", "pages-worker.js", "styles.css", "product.css", "product.js", "cloud.js", "beijing-districts.geojson"):
+    for name in ("zh.js", "zh.css", "zh-macro.js", "zh-macro.css", "beijing.jpg", "index.html", "app.js", "location-cache.js", "access.js", "analytics.js", "admin.html", "admin.js", "admin.css", "public-download.js", "pages-data.js", "pages-client.js", "pages-worker.js", "styles.css", "product.css", "product.js", "cloud.js", "beijing-districts.geojson"):
         shutil.copy2(ROOT / "static" / name, OUTPUT / name)
     index = (OUTPUT / "index.html").read_text(encoding="utf-8")
     index = index.replace(
@@ -221,13 +221,23 @@ def version_assets(directory: Path) -> None:
     def version(name):
         return hashlib.sha256((directory / name).read_bytes()).hexdigest()[:16]
     worker = directory / "pages-worker.js"
-    worker.write_text(worker.read_text().replace("'./pages-data.js'", f"'./pages-data.js?v={version('pages-data.js')}'"))
+    worker_text = worker.read_text()
+    for script in ('public-download.js','pages-data.js'):
+        worker_text = worker_text.replace(f"'./{script}'", f"'./{script}?v={version(script)}'")
+    worker.write_text(worker_text)
     client = directory / "pages-client.js"
     client.write_text(client.read_text().replace("'./pages-worker.js'", f"'./pages-worker.js?v={version('pages-worker.js')}'"))
     for name in ("index.html", "admin.html"):
         path = directory / name
+        html = path.read_text()
+        if name == 'index.html':
+            for city in ('bj','sh'):
+                catalog = directory / 'data' / f'{city}-explorer.json.gz'
+                if catalog.is_file():
+                    digest = hashlib.sha256(catalog.read_bytes()).hexdigest()
+                    html = html.replace('id="zhHeader"', f'id="zhHeader" data-{city}="{digest}"')
         path.write_text(re.sub(r'((?:src|href)="\./)([^"?]+\.(?:js|css))(")',
-            lambda m: f'{m[1]}{m[2]}?v={version(m[2])}{m[3]}', path.read_text()))
+            lambda m: f'{m[1]}{m[2]}?v={version(m[2])}{m[3]}', html))
 
 
 def main() -> None:

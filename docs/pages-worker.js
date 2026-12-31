@@ -1,6 +1,6 @@
 /* Public snapshot analytics only; no private rows, sessions or credentials. */
 self.window=self;
-importScripts('./pages-data.js?v=d816980ffc7d5105');
+importScripts('./public-download.js?v=6db10d67bdc7eb99', './pages-data.js?v=23f06efeb103dd35');
 let ready;
 self.onmessage=({data:{id,method,params}})=>{
   (async()=>{

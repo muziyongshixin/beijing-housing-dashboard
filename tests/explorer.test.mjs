@@ -18,6 +18,7 @@ function site(t, hash = '') {
     openAccessDialog() { w.document.getElementById('accessDialog').setAttribute('open', '') },
     ResizeObserver: class { observe() {} disconnect() {} },
     async fetch(path) {
+      path = path.split('?')[0]
       seen.push(path)
       return new Response(asset(path))
     }
