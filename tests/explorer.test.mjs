@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { JSDOM } from 'jsdom'
@@ -45,7 +46,7 @@ test('全国、账户和登录提示不依赖小区索引，购买和页脚文�
   assert.equal(w.document.body.textContent.split(note).length, 2)
   tab(4)
   const contact = await wait('.z-member [data-action=contact]')
-  assert.match(contact.textContent, /购买 Token/)
+  assert.match(contact.textContent, /购买会员/)
   contact.click()
   assert.ok(select('#accessDialog[open].z-contact-only #purchasePhone'))
   select('.z-menu [data-action=directory]').click()
@@ -81,6 +82,80 @@ test('上海公开榜单可查，匿名浏览不能读取单套成交', async t 
   const first = await wait('[data-home]')
   first.click()
   await wait('#zhPage [data-action=login]')
-  assert.match(select('#zhPage').textContent, /不扣 Token/)
+  assert.match(select('#zhPage').textContent, /不扣次数/)
   assert.deepEqual(seen, ['./data/sh-explorer.json.gz'])
+})
+
+const admin = { tier:'admin', is_admin:true, email:'test@example.invalid', unlimited_views:true }
+const basic = { tier:'registered', email:admin.email }
+function signedFixture(){
+  const d=JSON.parse(gunzipSync(asset('data/bj-city.json.gz')))
+  d.end='2026-10'
+  d.last='2026-11-09'
+  d.windows[1]=['2025-11','2026-10',12]
+  d.regions['全市'].months['2026-10']=[58127,68000,500,550,4,40,28,10]
+  d.regions['全市'].months['2026-11']=[57800,68100,502,558,3,41,26,5]
+  return {through:d.last,snapshot:gzipSync(JSON.stringify(d)).toString('base64')}
+}
+
+test('同邮箱从免费切换管理员时重新加载城市，降级后清除曲线与内存数据',async t=>{
+  const {w,select,wait}=site(t,'#city')
+  let count=0
+  w.cloud={rpc:async(name,args)=>{
+    assert.equal(name,'housing_bj_latest')
+    assert.equal(args.p_section,'city')
+    count++
+    return signedFixture()
+  }}
+  await wait('.z-change')
+  assert.match(select('.z-change').textContent,/2025-12/)
+  w.Zh.accountChanged(basic)
+  await wait('.z-change')
+  w.Zh.accountChanged(admin)
+  await wait('.z-pass.is-current')
+  assert.equal(select('.z-account').textContent,'超级管理员')
+  assert.match(select('.z-change').textContent,/2026-10/)
+  select('[data-next]').click()
+  assert.match(select('[data-at]').textContent,/2026.11/)
+  assert.ok(!w.localStorage.length&&!w.sessionStorage.length)
+  w.Zh.accountChanged(basic)
+  assert.equal(select('.z-pass.is-current'),null)
+  await wait('.z-change')
+  assert.match(select('.z-change').textContent,/2025-12/)
+  assert.doesNotMatch(select('#zPlot').textContent,/57,800/)
+  w.Zh.accountChanged(admin)
+  await wait('.z-pass.is-current')
+  assert.equal(count,2)
+})
+
+test('退出后到达的旧请求不可覆盖免费界面，按次会员浏览行情时不自动调用付费接口',async t=>{
+  const {w,select,wait,tab}=site(t,'#city')
+  await wait('#zPlot')
+  let finish,calls=0
+  w.cloud={rpc:async()=>{calls++;return new Promise(resolve=>{finish=resolve})}}
+  w.Zh.accountChanged(admin)
+  w.Zh.accountChanged({tier:'free'})
+  await wait('.z-pass.is-offer')
+  finish(signedFixture())
+  await tick()
+  assert.match(select('.z-change').textContent,/2025-12/)
+  w.Zh.accountChanged({...basic,tier:'paid',expires_at:new Date(Date.now()+60000).toISOString(),unlimited_views:false,remaining_views:3})
+  await wait('.z-pass.is-member')
+  assert.equal(select('.z-account').textContent,'会员中心')
+  tab(2)
+  await wait('[data-home]')
+  assert.match(select('.z-pass').textContent,/剩余 3 次/)
+  assert.equal(calls,1)
+})
+
+test('全国页有登录和会员说明，购买入口到微信联系方式及会员码兑换',async t=>{
+  const {select,wait}=site(t)
+  assert.equal(select('#zhHeader .z-account').textContent,'登录')
+  assert.match(select('#zhPage .z-pass').textContent,/登录.*会员码.*查看最新数据/)
+  const button=select('#zhPage .z-pass button')
+  assert.match(button.textContent,/购买会员/)
+  button.click()
+  await wait('#accessDialog[open].z-contact-only')
+  assert.match(select('#purchaseTitle').textContent,/购买会员.*查看最新数据/)
+  assert.doesNotMatch(select('#accessDialog').textContent,/Token/i)
 })

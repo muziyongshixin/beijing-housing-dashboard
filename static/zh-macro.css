@@ -222,3 +222,15 @@
     min-height: calc(52 * var(--u));
   }
 }
+
+/* Match the primary controls and give chart selectors a high-contrast active state. */
+.zh-macro .zm-group button[aria-pressed=true],
+.zh-macro .zm-frequency button[aria-pressed=true],
+.zh-macro .zm-range button[aria-pressed=true]{
+  background:#006c64;color:#fff;font-weight:700;box-shadow:0 2px 5px #00504830
+}
+.zh-macro .zm-group button,.zh-macro .zm-range button,.zh-macro .zm-frequency button{min-height:34px}
+.zh-macro.zm-beijing .zm-group{background:#e4eaee;padding:3px;border-radius:12px;gap:2px}
+.zh-macro.zm-beijing .zm-group button{flex:1;border-radius:9px;border-bottom:0}
+.zh-macro .zm-switch.zm-metric button[aria-pressed=true]{background:#76e7cd;color:#082e30;font-weight:720}
+.zh-macro .zm-metrics .zm-metric[aria-pressed=true]{box-shadow:inset 4px 0 #006c64;background:#d7f2eb}

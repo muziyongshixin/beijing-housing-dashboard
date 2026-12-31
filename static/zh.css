@@ -178,16 +178,17 @@
   .zh-web main{width:min(640px,calc(100% - 32px));padding-top:15px;margin-bottom:26px;min-height:70dvh}
   #zhHeader{background:var(--paper);border:none}
   .z-bar{width:calc(100% - 30px);justify-content:space-between}
-  .z-brand{position:absolute;left:50%;transform:translateX(-50%)}
+  .z-brand{position:static}
   #zhHeader .z-brand{font-size:15px;gap:6px}
   .z-brand i{width:22px;height:22px;border-radius:6px}
   .z-brand img{width:17px}
   .z-tools{margin-left:auto;gap:12px}
   #zhHeader .z-tools button{font-size:12px}
-  #zhHeader .z-tools button:last-child{display:none}
   .z-bar nav{position:fixed;bottom:0;left:0;right:0;height:calc(62px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:#fff;box-shadow:0 -2px 10px #0a344608;border-top:1px solid var(--border);gap:0;justify-content:space-evenly}
-  #zhHeader nav button{flex:1;flex-direction:column;justify-content:center;align-items:center;font-size:11px;gap:4px;padding:0}
-  #zhHeader nav button[aria-current]:after{display:none}
+  #zhHeader nav button{flex:1;flex-direction:column;justify-content:center;align-items:center;font-size:12px;gap:3px;padding:0}
+  #zhHeader nav button[aria-current]{background:linear-gradient(180deg,#def4ee,#f4fcfa);color:#00564f}
+  #zhHeader nav button[aria-current]:after{bottom:1px;left:26%;right:26%;height:3px}
+  #zhHeader nav button[aria-current]:nth-child(3) img{background:#006c64;box-shadow:0 0 0 3px #b9ebe1}
   #zhHeader nav button:nth-child(3){flex:1.34;padding-top:25px}
   #zhHeader nav button:nth-child(3) img{position:absolute;top:-8px;width:42px;height:42px;border:2px solid white;border-radius:50%;box-shadow:0 2px 8px #006c6433}
   #zhHeader nav b{top:4px;left:calc(50% + 6px);right:auto}
@@ -230,7 +231,7 @@
   .z-switch{margin-inline:0}
   .z-switch button{font-size:15px;line-height:39px}
   .z-board{margin-bottom:5px;padding:0}
-  .z-board button{font-size:13px;min-height:35px}
+  .z-board button{font-size:13px;min-height:37px}
   .z-selects{gap:5px;margin-bottom:8px}
   .zh select,.zh input{font-size:13px;min-height:37px;padding:0 3px}
   .z-desk-actions{display:none}
@@ -270,7 +271,7 @@
   .z-actions{gap:6px}
 }
 
-#zhHeader nav button:nth-child(3) img{background:#007970;padding:4px;border-radius:50%}
+#zhHeader nav button:nth-child(3) img{background:#497182;padding:4px;border-radius:50%}
 .z-contact-only #emailLoginPanel,.z-contact-only #accountPanel,.z-contact-only #accountTitle,.z-contact-only .dialog-note,.z-contact-only #accessError,.z-contact-only #loginStatus{display:none}
 .z-contact-only .dialog-heading{position:sticky;top:-1px;margin:0 0 8px;z-index:1;background:#fff}
 .z-contact-only .dialog-heading p{font-size:11px;margin:0}
@@ -282,6 +283,7 @@
 .zh-web #communityDetail:not(:has(#zRecords))>:not(#zhDetail){display:none}
 @media(max-width:880px){
   .zh-web .access-dialog{padding:16px}
+  .zh-web .access-dialog input:not([readonly]){font-size:16px}
   .zh-web .access-dialog .dialog-heading{top:-16px}
   .z-cover .z-link{padding-inline:10px}
   .z-notice button{font-size:11px}
@@ -294,5 +296,96 @@
 .z-review summary:after{content:'＋';margin-left:auto;font-size:16px;color:#006c64}
 .z-review[open] summary:after{content:'−'}
 .zh-web .z-review .z-profile .z-facts{gap:10px}
-.zh-web .z-contact-only .dialog-heading p{font:650 15px/1.4 inherit;letter-spacing:0}
+.zh-web .z-contact-only .dialog-heading p{font-size:15px;font-weight:650;line-height:1.4;letter-spacing:0}
 .zh-web .access-dialog .dialog-close{flex-shrink:0}
+
+/* Use a warm accent for membership and a separate state for verified access. */
+.z-pass {
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  margin:0 0 16px;padding:13px 18px;border-radius:15px;border:1px solid #efd6ae;
+  background:linear-gradient(104deg,#ffefd2,#fff8ec);color:#653c11
+}
+.z-pass strong{display:flex;align-items:center;gap:7px;font-size:15px;line-height:1.45}
+.z-pass p{margin:2px 0 0;color:#80592c;font-size:13px;line-height:1.55}
+.z-pass strong:before{
+  content:'';display:block;flex:none;width:17px;height:17px;background:#ae6306;
+  clip-path:polygon(0 20%,29% 46%,50% 9%,71% 46%,100% 20%,89% 76%,11% 76%,11% 83%,89% 83%,89% 93%,11% 93%,11% 76%)
+}
+.zh .z-pass button{
+  background:#183443;color:#ffe3ac;min-height:39px;flex-shrink:0;padding:8px 15px;
+  border-radius:10px;white-space:nowrap;font-size:14px;font-weight:700
+}
+.zh .z-pass button span{margin-left:3px;font:600 17px/1 sans-serif}
+.z-pass:not(.is-offer){background:#e4f5ef;border-color:#b7e1d5;color:#005e56}
+.z-pass:not(.is-offer) p{color:#2e665c}
+.z-pass:not(.is-offer) strong:before{background:#007369;clip-path:polygon(9% 47%,21% 35%,42% 57%,78% 19%,91% 32%,42% 83%)}
+.z-pass:not(.is-offer) button{background:#006c64;color:white}
+.z-side .z-pass{gap:8px;padding:12px}
+.z-side .z-pass button{padding-inline:10px;font-size:13px}
+.z-side .z-pass strong{font-size:13px}
+.z-side .z-pass p{font-size:12px}
+.zh .z-current{color:#006c64;font-weight:600}
+.z-is-admin:not(.z-contact-only) #purchaseContact{display:none}
+.zh .z-member button[data-action=contact]{padding:7px 13px;background:#ffdfa9;color:#2b3437;border-radius:9px;font-weight:700}
+.zh .z-member button[data-action=login]{color:#073630;background:#9df3e2;font-weight:720;padding:8px 12px}
+.zh .z-seg:not(.z-board) button[aria-pressed=true]{background:#006c64;color:#fff;font-weight:720;box-shadow:0 2px 6px #004a4029}
+.zh .z-plot .z-seg:not(.z-board) button[aria-pressed=true]{color:#062d2c;background:#76e7cd;box-shadow:0 2px 4px #10232930}
+.zh .z-board{padding:3px;gap:2px;border:1px solid #d9e4e8;background:white;border-radius:12px}
+.zh .z-board button[aria-pressed=true]{background:#d6f2ea;color:#00584f;font-weight:730;border:none;box-shadow:inset 0 0 0 1px #91d9c5;border-radius:9px}
+.zh .z-board button{min-width:0;padding-inline:1px}
+.zh .z-city-head button{font-size:15px;min-height:40px}
+.z-seg button:not([aria-pressed=true]):active,.zh-macro button:active,#zhHeader nav button:active{background:#cdebe5}
+.zh button:is(.z-link,.z-plus):active{background:#b0e5db}
+.z-stamp button{min-width:28px;min-height:32px}
+@media(min-width:881px){
+  #zhHeader nav button[aria-current]{background:linear-gradient(to top,#dff5ee,transparent 90%);padding-inline:12px}
+  #zhHeader nav button:not([aria-current]){padding-inline:12px}
+  #zhHeader nav b{right:0}
+  .z-pass>div{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  .z-pass p{margin:0}
+  .z-side .z-pass>div{display:block}
+}
+@media(min-width:881px) and (max-width:1110px){
+  #zhHeader nav button[aria-current],#zhHeader nav button:not([aria-current]){padding-inline:5px}
+  #zhHeader .z-tools button:last-child{padding-inline:11px}
+}
+@media(max-width:880px){
+  .zh-web{--nav:56px}
+  #zhHeader{background:#fff;border-bottom:1px solid #dbe7e7}
+  .z-tools{gap:10px}
+  #zhHeader .z-tools button:last-child{display:inline-flex;align-items:center;justify-content:center;min-width:54px;min-height:34px;padding:7px 13px;font-size:13px}
+  #zhHeader .z-tools button:first-child{min-height:36px;font-size:13px}
+  #zhHeader .z-place select{font-size:13px;min-height:32px}
+  .zh .z-pass{padding:10px 12px;margin-bottom:11px;gap:9px;border-radius:13px}
+  .zh .z-pass strong{font-size:13px;gap:5px}
+  .zh .z-pass p{font-size:12px;line-height:1.45}
+  .zh .z-pass button{padding:8px 11px;font-size:13px;min-height:37px}
+  .zh .z-pass button span{margin-left:1px;font-size:15px}
+  .zh .z-city-head button{min-height:37px;font-size:14px}
+  .zh .z-seg button{min-height:35px}
+  .zh .z-stamp button{min-height:30px}
+  .zh .z-plus{width:29px;height:29px;line-height:29px}
+  .z-plot .z-stamp{gap:0}
+  .zh .z-plot .z-seg button{font-weight:600}
+}
+@media(max-width:365px){
+  .z-bar{gap:6px;width:calc(100% - 22px)}
+  .z-tools{gap:7px}
+  #zhHeader .z-tools button:first-child,#zhHeader .z-tools button:last-child{font-size:12px}
+  #zhHeader .z-tools button:last-child{padding-inline:8px;min-width:46px}
+  #zhHeader .z-brand{font-size:14px;gap:4px}
+  .zh .z-pass{gap:6px;padding:9px}
+  .zh .z-pass button{padding-inline:9px;font-size:12px}
+  .zh .z-pass strong{font-size:12px}
+  .zh .z-pass strong:before{display:none}
+  .zh .z-pass p{font-size:11px}
+  .zh .z-board button{font-size:11.5px}
+  .zh .z-city-head+.z-title p{white-space:nowrap;font-size:11px}
+  .zh .z-change{font-size:11px;gap:3px;padding-inline:10px;white-space:nowrap}
+  .zh .z-change b:last-child{font-size:14px}
+  .zh .z-stamp button{min-width:20px}
+  .zh .z-plot .z-stamp{font-size:13px;white-space:nowrap}
+  .zh .z-plot .z-line>span{font-size:10px;white-space:nowrap}
+  .zh .z-plot .z-line{gap:5px}
+  .zh .z-board{gap:0;padding:2px}
+}

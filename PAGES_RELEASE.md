@@ -16,12 +16,15 @@ python3 -m http.server 18876 --bind 127.0.0.1 --directory docs
 
 ## 数据范围和更新顺序
 
-- 北京使用原有 Supabase 邮箱账号及 Token 次数。免费至 2026-01-01，默认完整月为 2025-12。按次查询新成交需要在详情页明确选择，查看免费历史、对比和测算均不扣次。付费市场报告在市场分析页单独请求。
+- 北京使用原有 Supabase 邮箱账号、会员码及查看次数。免费至 2026-01-01，默认完整月为 2025-12。按次查询新成交需要在详情页明确选择，查看免费历史、对比和测算均不扣次。付费市场报告在市场分析页单独请求。
+- 超级管理员和有效的不限次会员在北京自动显示授权行情、小区榜单、对比和逐套成交。按次会员主动选“查看最新”后才发起计次查询。市场分析单独查询最新报告，管理员进入该页自动加载。切换账号、权限降级或退出时清除内存里的授权数据。
+- 北京最新曲线收录至 2026-11-09，11 月为部分月，首页默认聚焦 2026 年 10 月。按完整月份计算排行和涨跌。普通会员的查看次数、兑换方式、有效期和管理员签发方式保持原有规则。
 - 小区档案、上海逐套历史与全国住宅目录按已验证账号限流读取。公开站点只分发上海行情汇总、检索索引和全国城市名称。上海样本止于 2025-08-02。新报价与旧成交不可混作同一时间序列。
 - 统计解读基于界面可见样本执行。预算由用户主动保存在本机，付费或需登录才能取得的成交价仅供临时试算。微信身份、微信订单、广告、消息与模型服务没有连接网页账号。
 - 价格在导出或服务端读取时按稳定成交编号处理。同笔总价、挂牌和单价共用比例，按元舍入。原库只读，价格处理不保证匿名性，已下载的版本与历史提交仍可能保留原值。更换本地私钥或改变成交编号会破坏跨版本一致性。上海使用已核验的原始快照行号，换库时需先按稳定来源编号核对行号映射。
 - 在受信任机器上提供 `PAGES_SOURCE_DB`（核验后的完整源库）和 `PAGES_PRICE_KEY_FILE`（原有私钥文件，权限 0600）。用 `python3 scripts/export_pages_site.py --data-only` 更新北京公开快照，接着运行 `python3 scripts/audit_price_mask.py`。用 `python3 scripts/build_explorer.py "$CITY_CATALOG_PATH"` 更新两城索引和本地私有导入文件。输入目录含 `bj.sqlite3`、`sh.sqlite3` 与 `directory/`。不要把私有库、导入文件、目录压缩包、密钥或完整坐标复制进 Git。
 - 私有补充资料由 `scripts/publish_explorer.py --confirm-project "$PROJECT_REF" sh` 和 `bj` 依次导入。先确认覆盖期、主键、数据许可和权限策略。导入按键更新，删除、重排或缩小范围需要额外核对下线记录。不要并行导入两个城市。
 - 北京私有事实和日期边界的更新仍需单独处理。已安装价格视图后，增量数据应同步运行 `scripts/cloud_price_mask.py append` 并以 `verify` 核对原库和展示库。缺失映射时查询失败并回滚扣次。仅首次安装使用 `rehearse`、`install`。首次 SQL 安装脚本以已有线上函数的签名为前提。
+- 发布北京私有数据后，先运行 `python3 scripts/publish_member_index.py "$CITY_CATALOG_PATH" --source "$PAGES_SOURCE_DB" --confirm-project "$PROJECT_REF" --rehearse`。核对覆盖期、行数和价格指纹后去掉 `--rehearse` 重跑。该命令只在内存合并免费快照和受保护的增量，更新私有库中的城市和小区汇总。数据版本变化后旧汇总自动失效，不能将它们放进 Pages。新快照需同步修改构建和页面中的日期、总数与统计截止月。
 - 运行 `python3 scripts/cloud_price_mask.py manifest` 更新历史清单。报告公开片段的最后月份固定在 2025-08，2025-09 起由私有库按权限提供。推送后核对原始内容地址与 Git 文件哈希，设置 `MARKET_PUBLIC_BASE_V2` 为对应提交的 raw GitHub `/docs/` 路径，依次部署 `market-compute` 和 `market-report`。核对匿名、已登录、管理员、权限失效和重试场景。
 - 新数据覆盖期变化时同步更新首页口径、发布检查的固定日期和总数、云端权限及回归测试。检查 `npm run test:ui`、`npm run test:permissions`、`npm run test:pages`、`python3 -m unittest discover -s tests`、`python3 scripts/check_public_release.py`。

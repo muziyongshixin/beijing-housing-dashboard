@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+from itertools import chain
 import os
 import sqlite3
 from collections import defaultdict
@@ -63,7 +64,11 @@ def stats(rows, start, end, period, district=False):
             med(v[5] for v in sample if v[5] is not None and v[5] > 0)]
 
 
-def build(city, source, archive):
+def build(city, source, archive, *, additional_sales=None):
+    """A latest Beijing index is returned in memory only, never exported into docs."""
+    protected = additional_sales is not None
+    if protected and (city != "bj" or archive is not None):
+        raise ValueError("The private extension is only valid for Beijing aggregates")
     db = read(source / f'{city}.sqlite3')
     homes = {}
     for cid, district, area, name, terms, profile in db.execute(
@@ -81,6 +86,8 @@ def build(city, source, archive):
             t.sale_price/100.0,t.listing_price/100.0,t.cycle_days,null,null,null
             from transactions t join communities c on c.id=t.community_id join business_areas b on b.id=c.business_area_id
             join districts d on d.id=b.district_id order by t.rowid""")
+        if protected:
+            rows = chain(rows, additional_sales)
     else:
         key = load_price_key()
         rows = db.execute('select rowid,district,areaName,name,date,area,unit,sold,ask,days,layout,orientation,floor from sales order by rowid')
@@ -98,7 +105,7 @@ def build(city, source, archive):
         else:
             date = str(date)
             date = f'{date[:4]}-{date[4:6]}-{date[6:]}'
-            assert date <= '2026-01-01'
+            assert date <= ('2026-11-09' if protected else '2026-01-01')
         m = date[:7]
         first, last, n = min(first, date), max(last, date), n+1
         r = (m, unit, ask*10000/area if ask else None, sold, ask, (1-sold/ask)*100 if ask else None,
@@ -123,6 +130,10 @@ def build(city, source, archive):
     result = dict(city=city, first=first, last=last, end=end, count=n, windows=windows, regions=regions, homes=catalog)
     if city=='bj':
         result['source'] = info['pages']['database_sha256']
+    if protected:
+        if (n,last,end,len(catalog)) != (524893,'2026-11-09','2026-10',7951):
+            raise ValueError('Unrecognized private Beijing snapshot')
+        return result
     out = WEB/f'{city}-explorer.json.gz'
     out.write_bytes(gzip.compress(encode(result).encode(),compresslevel=8,mtime=0))
     # Render city charts independently of the much larger community picker.

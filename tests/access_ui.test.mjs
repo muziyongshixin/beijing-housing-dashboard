@@ -158,3 +158,33 @@ test('Pages: exploring, sorting and login never spend a view before explicit unl
     assert.equal(n,1);assert.doesNotMatch(q('transactionBody').textContent,/2026/);
   }finally{f.d.window.close();}
 });
+
+test('Pages 自动显示管理员小区新成交，按次会员仅在明确请求时读取，隐藏页面不触发报告',async()=>{
+ const f=fixture(),{w,q}=f;
+ try{
+   await new Promise(r=>setImmediate(r))
+   const reads=[]
+   let isAdmin=true
+   w.Zh={clearDetail(){},beginDetail(){},renderDetail(){},accountChanged(){},inMarket:()=>false}
+   f.login()
+   w.HousingCloud.rpc=async(name,args)=>{
+     if(name==='housing_access')return isAdmin?{tier:'admin',is_admin:true,unlimited_views:true}:
+       {tier:'paid',expires_at:new Date(Date.now()+60000).toISOString(),remaining_views:2,unlimited_views:false}
+     reads.push([name,args.p_section])
+     return {transactions:[{...row,id:19,sale_date:'2026-08-29'}]}
+   }
+   await w.refreshAccess()
+   await w.openCommunity(item,true)
+   assert.match(q('transactionBody').textContent,/2026-08-29/)
+   assert.deepEqual(reads,[['housing_bj_latest','home']])
+   assert.equal(f.marketCalls.length,0)
+   isAdmin=false
+   await w.refreshAccess()
+   await w.openCommunity(item,true)
+   assert.doesNotMatch(q('transactionBody').textContent,/2026-08-29/)
+   assert.equal(reads.length,1)
+   await w.requestLatest(item)
+   assert.match(q('transactionBody').textContent,/2026-08-29/)
+   assert.equal(reads[1][0],'housing_view_community')
+ }finally{w.close()}
+})

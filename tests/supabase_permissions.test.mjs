@@ -270,3 +270,30 @@ test('explorer requires verified users, separates cities and paginates only matc
   assert.equal((await get('alice','sh',code)).error,'rate_limited');
   assert.equal((await get('alice','directory','北京','Garden')).error,'rate_limited');
 });
+
+test('current Beijing index and automatic detail require non-metered access, fail closed on revocation and never charge',async()=>{
+  await db.exec('create table housing_private.market_dataset (revision bigint); insert into housing_private.market_dataset values (4);')
+  await db.exec(await readFile(new URL('../supabase/migrations/202612310013_bj_member_index.sql',import.meta.url),'utf8'))
+  const get=(name,kind='city',role='authenticated')=>asUser(name,
+    "select public.housing_bj_latest($1,'测试区','测试商圈','甲','88888888-8888-4888-8888-888888888888') as result",[kind],role)
+  await db.exec("insert into housing_private.bj_member_index values ('city',4,'2026-11-09',decode(repeat('ff',30),'hex')),('homes',4,'2026-11-09',decode(repeat('ab',35),'hex'))")
+  for(const role of ['anon','authenticated'])await assert.rejects(asUser('admin','select * from housing_private.bj_member_index',[],role),/permission denied/)
+  await assert.rejects(get('','city','anon'),/permission denied/)
+  for(const name of ['anonymous','unverified'])await assert.rejects(get(name),/verified_email_required/)
+  for(const kind of ['city','homes','home'])await assert.rejects(get('alice',kind),/unmetered_access_required/)
+  for(const name of ['admin','buyer']){
+    assert.equal((await get(name)).through,'2026-11-09')
+    assert.equal((await get(name,'homes')).revision,4)
+    assert.equal((await get(name,'other')).error,'invalid_parameters')
+    const result=await get(name,'home')
+    assert.equal(result.charged,false)
+    assert.deepEqual(result.transactions.map(t=>t.sale_date),['2026-01-02','2026-08-29'])
+  }
+  await db.query('update housing_private.super_admins set enabled=false where user_id=$1',[users.admin])
+  await assert.rejects(get('admin'),/unmetered_access_required/)
+  await db.query('update housing_private.paid_tokens set max_views=used_views+2 where redeemed_by=$1',[users.buyer])
+  for(const kind of ['city','homes','home'])await assert.rejects(get('buyer',kind),/unmetered_access_required/)
+  assert.equal((await access('buyer')).remaining_views,2)
+  await db.exec('update housing_private.super_admins set enabled=true; update housing_private.market_dataset set revision=5')
+  assert.equal((await get('admin')).error,'snapshot_unavailable')
+})
