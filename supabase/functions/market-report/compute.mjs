@@ -41,13 +41,22 @@ export function metric(values,name){
   return round(lo+(hi-lo)*(index-lower));
 }
 function months(start,end){const result=[];for(let month=start;month<=end;month=shiftMonth(month,1))result.push(month);return result;}
-function bucket(metricName){return{metric:metricName,prices:[],areas:[],cycles:[],discounts:[],months:new Set(),volume:0};}
+function bucket(metricName){return{metric:metricName,prices:[],sum:0,areas:[],cycles:[],discounts:[],months:new Set(),volume:0};}
+function addPrice(target,price){
+  target.volume++;
+  if(target.metric==='mean')target.sum+=price;
+  else target.prices.push(price);
+}
+function priceMetric(target){
+  if(target.metric==='mean')return target.volume?round(target.sum/target.volume):null;
+  return metric(target.prices,target.metric);
+}
 function addBucket(target,month,area,price,cycle,discount){
-  target.volume++;target.months.add(month);target.prices.push(price);target.areas.push(area);
+  addPrice(target,price);target.months.add(month);target.areas.push(area);
   if(Number.isFinite(cycle))target.cycles.push(cycle);if(Number.isFinite(discount))target.discounts.push(discount);
 }
 function finishBucket(target,name){return{
-  [`${name}_price`]:metric(target.prices,target.metric),[`${name}_volume`]:target.volume,[`${name}_months`]:target.months.size,
+  [`${name}_price`]:priceMetric(target),[`${name}_volume`]:target.volume,[`${name}_months`]:target.months.size,
   [`${name}_area`]:metric(target.areas,'median'),[`${name}_cycle`]:metric(target.cycles,'median'),[`${name}_discount`]:metric(target.discounts,'median'),
 };}
 function pair(metricName,values={}){return{...values,current:bucket(metricName),base:bucket(metricName)};}
@@ -55,10 +64,21 @@ function finishPair(value){return{district:value.district,business_area:value.bu
   ...finishBucket(value.current,'current'),...finishBucket(value.base,'base')};}
 // Each scope owns one copy of its monthly facts. Windows advance by merging
 // sorted incoming values and removing outgoing values; percentiles are O(1).
-function mergeSorted(a,b,remove=false){
-  const result=new Float64Array(a.length+(remove?-b.length:b.length));let i=0,j=0,k=0;
-  if(remove){while(i<a.length){if(j<b.length&&a[i]===b[j]){i++;j++;}else result[k++]=a[i++];}}
-  else {while(i<a.length&&j<b.length)result[k++]=a[i]<=b[j]?a[i++]:b[j++];while(i<a.length)result[k++]=a[i++];while(j<b.length)result[k++]=b[j++];}
+// Merge and expire in one pass. Building an intermediate window just to
+// delete the outgoing month doubles allocation on every sliding-window step.
+function slideSorted(active,incoming,outgoing){
+  if(!incoming.length&&!outgoing?.length)return active;
+  if(!active.length)return incoming;
+  const expired=outgoing?.length||0;
+  const result=new Float64Array(active.length-expired+incoming.length);
+  let drop=0,add=0,write=0;
+  for(let i=0;i<active.length;i++){
+    const value=active[i];
+    if(drop<expired&&value===outgoing[drop]){drop++;continue;}
+    while(add<incoming.length&&incoming[add]<value)result[write++]=incoming[add++];
+    result[write++]=value;
+  }
+  if(add<incoming.length)result.set(incoming.subarray(add),write);
   return result;
 }
 function sortedMetric(values,name){
@@ -69,19 +89,25 @@ function sortedMetric(values,name){
   return round(values[lo]+(values[hi]-values[lo])*(i-lo));
 }
 function trend(monthly,params){
-  const fields=['prices','areas','cycles','discounts'],start=shiftMonth(params.trend_start,1-params.window);
+  // Display unit prices are whole yuan. Their sums stay within the exact
+  // integer range here, so means require neither sorting nor re-scanning.
+  const mean=params.metric==='mean';
+  const fields=mean?['areas','cycles','discounts']:['areas','cycles','discounts','prices'];
+  const start=shiftMonth(params.trend_start,1-params.window);
   const current=fields.map(()=>new Float64Array()),sorted=new Map(),points=[];
-  let volume=0;
+  let volume=0,sum=0;
   for(const month of months(start,params.current_end)){
     const incoming=monthly.get(month),values=fields.map(field=>Float64Array.from(incoming?.[field]||[]).sort());sorted.set(month,values);
-    const previous=shiftMonth(month,-params.window),outgoing=sorted.get(previous);
-    volume+=(incoming?.volume||0)-(monthly.get(previous)?.volume||0);
-    for(let i=0;i<fields.length;i++){
-      let active=current[i];if(outgoing?.[i].length)active=mergeSorted(active,outgoing[i],true);
-      current[i]=values[i].length?mergeSorted(active,values[i]):active;
-    }
+    const previous=shiftMonth(month,-params.window),outgoing=sorted.get(previous),expired=monthly.get(previous);
+    volume+=(incoming?.volume||0)-(expired?.volume||0);
+    if(mean)sum+=(incoming?.sum||0)-(expired?.sum||0);
+    for(let i=0;i<fields.length;i++)current[i]=slideSorted(current[i],values[i],outgoing?.[i]);
     sorted.delete(previous);
-    if(month>=params.trend_start)points.push({month,price:sortedMetric(current[0],params.metric),volume:incoming?.volume||0,window_volume:volume,area:sortedMetric(current[1],'median'),cycle:sortedMetric(current[2],'median'),discount:sortedMetric(current[3],'median')});
+    if(month>=params.trend_start){
+      const price=mean?(volume?round(sum/volume):null):sortedMetric(current[3],params.metric);
+      points.push({month,price,volume:incoming?.volume||0,window_volume:volume,
+        area:sortedMetric(current[0],'median'),cycle:sortedMetric(current[1],'median'),discount:sortedMetric(current[2],'median')});
+    }
   }
   return {points};
 }
@@ -136,12 +162,12 @@ export function createMarketAccumulator(params,catalog,part=null){
         const mapDistrict=district==='开发区'?'大兴':district;
         const mapPair=mapGroups.get(mapDistrict)||group(mapGroups,mapDistrict,{district:mapDistrict});
         if(current){
-          benchmark.current.volume++;benchmark.current.prices.push(price);benchmark.current.areas.push(area);
-          mapPair.current.volume++;mapPair.current.prices.push(price);
+          addPrice(benchmark.current,price);benchmark.current.areas.push(area);
+          addPrice(mapPair.current,price);
         }
         if(base){
-          benchmark.base.volume++;benchmark.base.prices.push(price);benchmark.base.areas.push(area);
-          mapPair.base.volume++;mapPair.base.prices.push(price);
+          addPrice(benchmark.base,price);benchmark.base.areas.push(area);
+          addPrice(mapPair.base,price);
         }
         if(scoped){
           const value=districts.get(district)||group(districts,district,{district});
@@ -179,7 +205,7 @@ export function createMarketAccumulator(params,catalog,part=null){
   }
   function finish(){
     if(!summary){const trends={};for(const [scope,monthly] of trendScopes)trends[scope]=trend(monthly,params);return {trends};}
-    const currentPrice=metric(benchmark.current.prices,params.metric),basePrice=metric(benchmark.base.prices,params.metric),cityChange=change(currentPrice,basePrice);
+    const currentPrice=priceMetric(benchmark.current),basePrice=priceMetric(benchmark.base),cityChange=change(currentPrice,basePrice);
     const benchmarkResult={current_price:currentPrice,base_price:basePrice,price_change:cityChange,current_volume:benchmark.current.volume,base_volume:benchmark.base.volume,
       volume_change:change(benchmark.current.volume,benchmark.base.volume),current_area:metric(benchmark.current.areas,'median'),base_area:metric(benchmark.base.areas,'median')};
     const districtRows=[...districts.values()].map(finishPair).map(row=>qualify(row,params,cityChange));
@@ -211,5 +237,11 @@ export function assembleReport(parts){
     if(row.eligible){const count=counts.get(row.district)||{total:0,good:0};count.total++;count.good+=Number(row.price_change>change);counts.set(row.district,count);}
   }
   for(const row of global.districts){const count=counts.get(row.district);row.resilient_ratio=count?.total?round(count.good/count.total):null;row.eligible_community_count=count?.total||0;}
-  return {...global,communities:communities.communities,trends:{...city.trends,...districts.trends}};
+  const trends={...city.trends,...districts.trends};
+  // Districts found only in the old comparison window still need an empty
+  // time series, even though trend workers no longer fetch those older years.
+  for(const row of global.districts){
+    if(!Object.hasOwn(trends,row.district))trends[row.district]=trend(new Map(),global.config);
+  }
+  return {...global,communities:communities.communities,trends};
 }

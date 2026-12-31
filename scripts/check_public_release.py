@@ -197,8 +197,12 @@ def check_explorer(directory, meta):
     assert all(re.fullmatch(r'[一-鿿]{1,10}', name) for name in cities)
     for city in ('bj', 'sh'):
         name = f'data/{city}-explorer.json.gz'
-        _check_explorer_city(json.loads(gzip.decompress((directory / name).read_bytes())), city, meta)
-        allowed.add(name)
+        data = json.loads(gzip.decompress((directory / name).read_bytes()))
+        _check_explorer_city(data, city, meta)
+        preview = f'data/{city}-city.json.gz'
+        summary = json.loads(gzip.decompress((directory / preview).read_bytes()))
+        assert summary == {k: v for k, v in data.items() if k != 'homes'}, '城市速览与行情数据不一致'
+        allowed.update((name, preview))
     return allowed
 
 

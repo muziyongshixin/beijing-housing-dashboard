@@ -1,4 +1,4 @@
-import {ALGORITHM,normalizeParams,historicalMonths,cacheKey,digest} from './contract.mjs';
+import {ALGORITHM,normalizeParams,historicalMonths,cacheKey,digest,shiftMonth} from './contract.mjs';
 import {createMarketAccumulator} from './compute.mjs';
 const ORIGINS=new Set(['https://liyongzhi.xyz','https://muziyongshixin.github.io','http://127.0.0.1:18876','http://127.0.0.1:18881']);
 export function createMarketHandler({authenticate,rpc,manifest,publicBase,fetchPublic=fetch,delay=ms=>new Promise(r=>setTimeout(r,ms)),computeParts=null}){
@@ -54,7 +54,18 @@ export async function computeReportPart({uid,lease,params,part=null,manifest,pub
     if(raw.byteLength!==ref.raw_bytes||raw.byteLength>6000000)throw Error('public_snapshot_mismatch');
     return JSON.parse(new TextDecoder().decode(raw));
   }
-  const communities=await read(manifest.catalog),selectedMonths=new Set(historicalMonths(params,manifest).filter(month=>!part?.startsWith('summary')||(month>=params.current_start&&month<=params.current_end)||(month>=params.base_start&&month<=params.base_end)));
+  const communities=await read(manifest.catalog);
+  // Trend workers need the 48 displayed months plus pre-roll, regardless of
+  // how far back a custom comparison starts. Summary workers need only the
+  // two actual comparison windows. The unsplit path still reads their union.
+  const trendOnly=part==='city_trend'||part==='district_trends';
+  const trendStart=shiftMonth(params.trend_start,1-params.window);
+  const selectedMonths=new Set(historicalMonths(params,manifest).filter(month=>{
+    if(trendOnly)return month>=trendStart&&month<=params.current_end;
+    return !part?.startsWith('summary')||
+      (month>=params.current_start&&month<=params.current_end)||
+      (month>=params.base_start&&month<=params.base_end);
+  }));
   const accumulator=createMarketAccumulator(params,communities,part);
   for(const year of new Set([...selectedMonths].map(month=>month.slice(0,4)))){
     const rows=await read(manifest.years[year]);

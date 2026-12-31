@@ -25,9 +25,9 @@ function start(){
  const place=()=>places[city]
  const chosen=(i=compareMode)=>compare[city][i]
  const heads=()=>Object.keys(data.regions).filter(x=>x!=='全市')
- const lookup=id=>data?.map.get(id)
+ const lookup=id=>data?.map?.get(id)
  const scope=h=>({district:h[1],business_area:h[2],community:h[3]})
- const homeID=r=>data?.homes.find(h=>h[1]===r.district&&h[2]===r.business_area&&h[3]===r.community)?.[0]
+ const homeID=r=>data?.homes?.find(h=>h[1]===r.district&&h[2]===r.business_area&&h[3]===r.community)?.[0]
  const cityLabel=d=>d==='浦东'?'浦东新区':d==='全市'?d:d+'区'
  const identifier=()=>user.email||''
  const nav=(title,idx)=>`<button class="z-link" data-tab="${idx}">${esc(title)} 〉</button>`
@@ -72,17 +72,28 @@ function start(){
    page.innerHTML=''
    renderHeader()
  }
- async function load(){
-   if(cache[city])return cache[city]
-   const id=city
-   const res=await fetch(`./data/${id}-explorer.json.gz`,{cache:'no-cache'})
-   if(!res.ok)throw Error('数据目录加载失败')
-   const bytes=await res.arrayBuffer()
-   const body=new Uint8Array(bytes)[0]===31?new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))):new Response(bytes)
-   const obj=await body.json()
-   obj.map=new Map(obj.homes.map(h=>[h[0],h]))
-   cache[id]=obj
-   return obj
+ const pending=new Map()
+ async function fetchIndex(id,summary){
+   const file=id+(summary?'-city':'-explorer')
+   const controller=new AbortController()
+   const timer=setTimeout(()=>controller.abort(),60000)
+   try{
+     const res=await fetch(`./data/${file}.json.gz`,{signal:controller.signal})
+     if(!res.ok)throw Error('数据目录加载失败')
+     const bytes=await res.arrayBuffer()
+     const body=new Uint8Array(bytes)[0]===31?new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))):new Response(bytes)
+     const obj=await body.json()
+     if(!summary)obj.map=new Map(obj.homes.map(h=>[h[0],h]))
+     return obj
+   }finally{clearTimeout(timer)}
+ }
+ async function load(summary=false){
+   const id=city,key=summary?id+'-city':id
+   if(cache[id]||cache[key])return cache[id]||cache[key]
+   if(!pending.has(key)){
+     pending.set(key,fetchIndex(id,summary).then(obj=>cache[key]=obj).finally(()=>pending.delete(key)))
+   }
+   return pending.get(key)
  }
  function fail(e){
    console.warn('查询未完成', e.name)
@@ -107,11 +118,16 @@ function start(){
    }
    page.innerHTML=blank('正在读取'+place()+'数据…')
    try{
-     const loaded=await load()
+     if(tab===2&&sub==='directory'){await directory();return}
+     if(tab===4&&!recent().length&&!favorites().length){mine();return}
+     const loaded=await load(tab===1||tab===3&&compareMode===1)
      if(tick!==revision)return
      data=loaded
-     if(tab===1)cityPage()
-     if(tab===2)sub==='directory'?await directory():browse()
+     if(tab===1){
+       cityPage()
+       if(!navigator.connection?.saveData)void load().catch(()=>{})
+     }
+     if(tab===2)browse()
      if(tab===3)await comparePage()
      if(tab===4)mine()
    }catch(e){if(tick===revision)page.innerHTML=fail(e)}

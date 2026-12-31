@@ -85,3 +85,39 @@ test('Edge pins the adjusted Pages history, retaining only public months up to A
   assert.deepEqual(edge.months,Object.fromEntries(Object.entries(pages.months).filter(([m])=>m<='2025-08')));
   assert.deepEqual(edge.years,Object.fromEntries(Object.entries(pages.years).filter(([y])=>y<='2025')));
 });
+
+test('trend workers skip custom baseline files and preserve empty district series at assembly',async()=>{
+  const {computeReportPart}=await import('../supabase/functions/market-report/handler.mjs');
+  const {computeMarket,assembleReport}=await import('../supabase/functions/market-report/compute.mjs');
+  const files=new Map(),catalog=[['旧区','旧商圈','甲'],['新区','新商圈','乙']];
+  const rows=[['2018-05',0,80,43000,null,null,'2室'],['2021-01',1,80,41000,9,0,'2室'],
+              ['2025-08',1,80,51000,9,0,'2室']];
+  async function add(name,items){
+    const raw=JSON.stringify(items),bytes=gzipSync(raw),path='data/history/'+name+'.json.gz';
+    files.set(path,bytes);
+    return {path,sha256:await digest(bytes),bytes:bytes.length,raw_bytes:Buffer.byteLength(raw)};
+  }
+  const manifest={catalog:await add('catalog',catalog),months:{},years:{}};
+  for(const row of rows){
+    const year=row[0].slice(0,4);
+    manifest.months[row[0]]={};
+    manifest.years[year]=await add('year-'+year,[row]);
+  }
+  const params=normalizeParams({window:24,compare:'custom',base_start:'2018-04',base_end:'2026-11',metric:'mean'},'2026-11');
+  const parts=[];
+  for(const part of ['summary_global','summary_communities','city_trend','district_trends']){
+    const requested=[];
+    parts.push(await computeReportPart({uid:id,lease:id,params,manifest,part,
+      publicBase:'https://raw.githubusercontent.com/muziyongshixin/beijing-housing-dashboard/'+'a'.repeat(40)+'/docs/',
+      fetchPublic:async url=>{
+        const file=url.split('/docs/')[1];requested.push(file);return new Response(files.get(file));
+      },
+      rpc:async()=>({rows:[],next_id:null})}));
+    assert.equal(requested.includes(manifest.years['2018'].path),part.startsWith('summary'));
+    assert.ok(requested.includes(manifest.years['2021'].path),'pre-roll month must be included');
+  }
+  const report=assembleReport(parts);
+  assert.deepEqual(report,computeMarket(params,{communities:catalog,rows},[]));
+  assert.ok(report.trends['旧区'].points.every(p=>p.price===null&&p.window_volume===0));
+  assert.equal(report.trends['新区'].points[0].price,41000);
+});

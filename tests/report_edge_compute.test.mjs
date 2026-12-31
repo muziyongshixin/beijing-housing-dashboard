@@ -72,3 +72,30 @@ test('protected report parts reassemble exactly for long, scoped, empty and cust
   assert.deepEqual(assembleReport(parts),all);
  }
 });
+
+test('rolling windows match recomputation with repeated prices, absent months and nullable attributes',async()=>{
+  const {shiftMonth}=await import('../supabase/functions/market-report/contract.mjs');
+  const rows=[];
+  for(let n=0;n<71;n++){
+    const month=shiftMonth('2025-08',n-70);
+    for(let k=0;k<n%6;k++){
+      rows.push([month,0,45.7+((n+k)%5),30000+((n*k)%19),k%2===0?null:n%7,n%3===0?null:(k-2)/100,'2室']);
+    }
+  }
+  for(const name of ['mean','median','p30','p60','min','max']){
+    for(const window of [1,6,24]){
+      const params=normalizeParams({window,metric:name,end_month:'2025-08'});
+      const report=computeMarket(params,{communities:history.communities,rows});
+      assert.equal(report.trends['全部'].points.length,48);
+      for(const pt of report.trends['全部'].points){
+        const start=shiftMonth(pt.month,1-window);
+        const samples=rows.filter(r=>r[0]>=start&&r[0]<=pt.month);
+        const expected=(i,m='median')=>metric(samples.map(r=>r[i]).filter(Number.isFinite),m);
+        assert.deepEqual(pt,{month:pt.month,volume:samples.filter(r=>r[0]===pt.month).length,
+          window_volume:samples.length,price:expected(3,name),area:expected(2),cycle:expected(4),discount:expected(5)});
+      }
+      assert.equal(report.map[0].price_change,report.benchmark.price_change);
+      assert.equal(report.communities[0].current_price,report.trends['全部'].points.at(-1).price);
+    }
+  }
+});

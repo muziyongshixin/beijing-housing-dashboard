@@ -125,6 +125,9 @@ def build(city, source, archive):
         result['source'] = info['pages']['database_sha256']
     out = WEB/f'{city}-explorer.json.gz'
     out.write_bytes(gzip.compress(encode(result).encode(),compresslevel=8,mtime=0))
+    # Render city charts independently of the much larger community picker.
+    summary = {k: v for k, v in result.items() if k != 'homes'}
+    (WEB/f'{city}-city.json.gz').write_bytes(gzip.compress(encode(summary).encode(), compresslevel=8, mtime=0))
     print(city, n, len(catalog), profiles, first, last, 'max relative errors and premium delta', deviations,flush=True)
 
 
