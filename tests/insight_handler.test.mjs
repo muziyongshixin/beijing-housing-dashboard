@@ -100,3 +100,44 @@ test('re-check after model call and roll back the response on revocation. Failed
     assert.doesNotMatch(await r.text(),/secret|lease|按楼层和居室/)
   }
 })
+
+test('home-check sends only certified bins. The model selects a paired test, calculations stay traceable',()=>{
+  const m=[...row,{trend:{raw:-14.6,match:{groups:9,before:77,after:45,change:-12,down:9},b:[51,50123]},
+    typical:{n:35,area:90,total:[400,490,530],unit:[50000,51000,53000]},
+    terms:{listed:48,cheaper:34,days:42,slow:7}},[{id:ids[1],unit:54112,n:12,total:421,area:77}]]
+  const j={...job,facts:[{id:ids[0],m}]}
+  const request=categories(j)
+  assert.deepEqual(request.topics,['同类走势','总价反差'])
+  assert.equal(request.check.length,12)
+  assert.ok(request.check.every(n=>Number.isInteger(n)&&n>=0&&n<=7))
+  const body=makeRequest(request)
+  assert.doesNotMatch(JSON.stringify(body),/0123456789abcdef|54112|50123|51000|ab1234567890cdef/)
+  assert.match(body.messages[1].content,/本小区较大/)
+  assert.ok(body.response_format.json_schema.schema.properties.strategy.enum.includes('总价反差/同面积预算'))
+  const valid=extract({response:{strategy:'总价反差/同面积预算',next:'请提供两边相同面积房源的楼层、朝向、签约总价和装修情况？'}})
+  const a=cleanAdvice(valid,j)
+  assert.match(a.reading,/两组面积中位数相差 13 ㎡/)
+  assert.match(observation(j,a.focus),/总价中位数高 69 万元/)
+  assert.match(a.risk,/面积/)
+  assert.equal(cleanAdvice(a,j).reading,a.reading)
+  assert.throws(()=>makeRequest({...request,check:[...request.check,100]}))
+  assert.throws(()=>makeRequest({...request,check:request.check.map(()=>-1)}))
+  assert.throws(()=>extract({response:{strategy:'同类走势/同面积预算',next:'请提供相关户型的成交价格。'}}))
+  assert.equal(cleanAdvice({...valid,probe:'撤牌重挂'},j),null)
+  assert.doesNotMatch(cleanAdvice({...valid,next:'面积100平的房子保证上涨？'},j).next,/100|上涨/)
+  const metered={...j,facts:[{...j.facts[0],m:[...m.slice(0,7),null,null,m[9],null]}]}
+  assert.deepEqual(categories(metered).topics,['同类走势'])
+  assert.equal(cleanAdvice(valid,metered),null)
+  assert.deepEqual(categories(metered).check.slice(7,10),[0,0,0])
+})
+test('one matching stratum never unlocks broad market conclusions',()=>{
+  const m=[...row,{trend:{b:[40,50123],raw:15,match:{groups:1,before:3,after:4,change:-6,down:1}}},
+    []]
+  const j={...job,facts:[{id:ids[0],m}]}
+  assert.deepEqual(categories(j).topics,['可比缺口'])
+  assert.match(observation(j,'可比缺口'),/只有 4 笔/)
+  assert.equal(cleanAdvice({focus:'同类走势',probe:'楼栋位置',next:''},j),null)
+  const data=cleanAdvice(extract({response:{strategy:'可比缺口/成交月份',next:'请列出近期签约记录的成交月份？'}}),j)
+  assert.equal(data.probe,'成交月份')
+  assert.match(data.next,/月/)
+})

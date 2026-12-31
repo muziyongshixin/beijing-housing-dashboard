@@ -12,6 +12,8 @@ function site(t, hash = '') {
     url: 'https://example.org/beijing-housing-dashboard/' + hash, runScripts: 'outside-only'
   })
   t.after(() => w.close())
+  w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','')}
+  w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open')}
   const seen = []
   Object.assign(w, {
     Response, Blob, DecompressionStream, DASHBOARD_STATIC_BUILD: true,
@@ -163,8 +165,6 @@ test('全国页有登录和会员说明，购买入口到微信联系方式及�
 async function selectPair(t){
   const ui=site(t,'#city')
   const {w,tab,wait}=ui
-  w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','')}
-  w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open')}
   await wait('#zPlot canvas')
   const buttons=w.document.querySelectorAll('[data-kind="1"]')
   buttons[0].click();buttons[1].click()
@@ -227,4 +227,52 @@ test('AI comparison maps labels by response id, escapes text and shows statistic
     assert.equal(select('.za-advice'),null)
     assert.ok(select('.za-evidence'))
   }
+})
+
+test('an authorized home keeps the buyer checks when the model is unavailable. Quote inputs never enter RPC calls',async t=>{
+  const {w,select,wait}=site(t,'#homes')
+  const button=await wait('[data-home]')
+  const catalog=JSON.parse(gunzipSync(asset('data/bj-explorer.json.gz')))
+  const [id,district,business_area,community]=catalog.homes.find(x=>x[0]===button.dataset.home)
+  const calls=[]
+  const sales=Array.from({length:6},(_,i)=>({area:90,layout:'2室1厅',unit_price:50000,
+    sale_date:'2025-0'+(i+1)+'-01',sale_price:450,listing_price:500,cycle_days:46,floor:'高楼层 (共7层)'}))
+  const trend={dates:['2024-01','2024-12','2025-01','2025-12'],a:[0,null],b:[6,50000]}
+  w.state={amapConfig:{configured:true}}
+  w.currentSelection=null
+  w.cloud={rpc:async()=>({profile:{}}),communityInsight:async q=>{
+    calls.push(q)
+    return {status:'unavailable',scope:'bj-history',period:1,facts:[{id,m:[6,6,50000,0,10,46,90,null,null,
+      {trend,excluded:0,last:'2025-06-01'},[]]}]}
+  }}
+  w.Zh.accountChanged({...basic,tier:'paid',expires_at:new Date(Date.now()+60000).toISOString(),remaining_views:1})
+  await wait('.z-pass.is-member')
+  w.Zh.beginDetail({district,business_area,community})
+  await w.Zh.renderDetail({transactions:sales},false)
+  select('.z-ai-open').click()
+  await wait('.hc-form')
+  assert.ok(select('.za-fallback'))
+  assert.equal(select('.za-advice'),null)
+  assert.match(select('.hc-move').textContent,/找不到足够/)
+  select('.hc-tabs [data-hc=quote]').click()
+  function write(id,value){
+    const el=select('[data-field='+id+']')
+    el.value=value
+    el.dispatchEvent(new w.Event('input',{bubbles:true}))
+  }
+  write('ask','512.87')
+  write('bid','500.21')
+  assert.match(select('.hc-offer').textContent,/512.87/)
+  assert.match(select('.hc-bargain').textContent,/2.47%/)
+  write('level','顶')
+  assert.match(select('.hc-answer').textContent,/没有直接可比成交/)
+  assert.doesNotMatch(select('.hc-answer').textContent,/比同类中位单价折算/)
+  select('.hc-tabs [data-hc=visit]').click()
+  assert.match(select('.hc-message').textContent,/明确顶层/)
+  assert.doesNotMatch(select('.hc-message').textContent,/512.87|500.21/)
+  assert.equal(calls.length,1)
+  assert.doesNotMatch(JSON.stringify(calls),/512.87|500.21|顶|报价/)
+  w.Zh.accountChanged({tier:'free'})
+  assert.equal(select('#zAiDialog'),null)
+  assert.doesNotMatch(w.document.body.textContent,/512.87|500.21/)
 })

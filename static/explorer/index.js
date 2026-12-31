@@ -562,11 +562,12 @@ function start(){
      const samples=sales.filter(t=>t.sale_date.slice(0,7)>=start&&t.sale_date.slice(0,7)<=end)
      const months=new Set(samples.map(r=>r.sale_date.slice(0,7))).size
      preview=`在当前可见区间，${fmt(samples.length)} 笔成交分布在 ${months} 个月。`+
-       (samples.length<6||months<3?'本期样本不足，可切换到更长区间。':'开通会员可查看下面三项分析。')
+       (samples.length<6||months<3?'本期样本有限，可先核对具体房源。':'开通会员可核对具体房源的报价。')
    }
    const member=user.is_admin===true||(user.tier==='paid'&&Date.parse(user.expires_at)>Date.now())
    const receipt=current&&!multi&&!unmetered(user)&&typeof communityReceipt==='string'?communityReceipt:null
-   insights.open({names,preview,period,start,end,scope,receipt,member,district:region,signed:signed()})
+   insights.open({names,preview,period,start,end,scope,receipt,member,district:region,signed:signed(),
+     rows:multi?null:sales,room,size,label:id=>lookup(id)?.[3],profile:()=>profile})
  }
  function back(){go(prior===2?2:prior,'',true)}
  const actions={

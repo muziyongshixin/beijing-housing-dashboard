@@ -13,7 +13,9 @@ from build_explorer import PRIVATE, ROOT
 from cloud_price_mask import require_digest
 from import_supabase import execute, PROJECT
 
-MIGRATION = ROOT/'supabase/migrations/202612310014_community_insight.sql'
+MIGRATIONS = [ROOT/'supabase/migrations'/name for name in
+              ('202612310014_community_insight.sql', '202612310015_home_check.sql')]
+BATCH = 360
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -30,7 +32,8 @@ def publish(rehearse):
     checks = require_digest('transactions',meta['raw'])+require_digest('display_transactions',meta['masked'])
     base = "begin; set local lock_timeout='8s'; set local statement_timeout='60s';"
     end='rollback;' if rehearse else 'commit;'
-    print(execute(base+MIGRATION.read_text()+checks+end+'select true as validated;'),flush=True)
+    schema = '\n'.join(file.read_text() for file in MIGRATIONS)
+    print(execute(base+schema+checks+end+'select true as validated;'),flush=True)
     if rehearse:
         return
     rows = data.decode().splitlines()
@@ -39,8 +42,17 @@ def publish(rehearse):
         raise ValueError('Unexpected number of subjects')
     for row in rows:
         scope,code,place,periods = json.loads(row)
-        if scope not in expected or len(place) not in (1,3) or len(periods)!=5 or any(len(m)!=9 for m in periods):
+        district = code.startswith('d:')
+        if scope not in expected or len(place)!=(1 if district else 3) or len(periods)!=5:
+            raise ValueError('Unsupported subject')
+        if any(len(m)!=(9 if district else 11) for m in periods):
             raise ValueError('Unsupported evidence record')
+        if not district:
+            for m in periods:
+                if not isinstance(m[9],dict) or 'trend' not in m[9] or 'peers' in m[9]:
+                    raise ValueError('Missing own-community evidence')
+                if len(m[10])>3 or any(p['n']<3 or p['id']==code for p in m[10]):
+                    raise ValueError('Invalid alternative community')
     keys = json.loads(subprocess.run(['npx','--yes','supabase@2.117.0','projects','api-keys',
         '--project-ref',PROJECT,'--reveal','-o','json'],capture_output=True,check=True,timeout=90).stdout)
     service = next(k['api_key'] for k in keys if k['name']=='service_role')
@@ -50,7 +62,7 @@ def publish(rehearse):
        returns int language plpgsql security definer set search_path='' as $$
        declare n integer;
        begin
-         if jsonb_array_length(batch)>1200 then raise exception 'batch_too_large'; end if;
+         if jsonb_array_length(batch)>{BATCH} then raise exception 'batch_too_large'; end if;
          insert into housing_private.insight_facts(version,scope,code,place,periods)
            select '{version}',r->>0,r->>1,r->2,r->3 from jsonb_array_elements(batch) r
            on conflict do nothing;
@@ -64,7 +76,7 @@ def publish(rehearse):
     """
     remove="drop function if exists public.housing_stage_insights(jsonb); notify pgrst,'reload schema';"
     def upload(start):
-        batch = rows[start:start+1200]
+        batch = rows[start:start+BATCH]
         data = ('{"batch":['+','.join(batch)+']}').encode()
         req=urllib.request.Request('https://'+PROJECT+'.supabase.co/rest/v1/rpc/housing_stage_insights',
             data=data,headers={'Content-Type':'application/json','apikey':service,'Authorization':'Bearer '+service})
@@ -85,7 +97,7 @@ def publish(rehearse):
         time.sleep(2)
         with ThreadPoolExecutor(3) as pool:
             total = 0
-            for n in pool.map(upload,range(0,len(rows),1200)):
+            for n in pool.map(upload,range(0,len(rows),BATCH)):
                 total+=n
                 print('Verified',total,flush=True)
     finally:

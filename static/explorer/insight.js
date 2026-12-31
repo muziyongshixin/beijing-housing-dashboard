@@ -1,3 +1,4 @@
+import {mountCheck} from './home-check'
 import {esc,fmt,periods} from './trend'
 
 const stars=`<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M10 3C9 10 8 11 1 12c7 1 8 2 9 9 1-7 2-8 9-9-7-1-8-2-9-9ZM19 0c-.6 3.7-1.3 4.4-5 5 3.7.6 4.4 1.3 5 5 .6-3.7 1.3-4.4 5-5-3.7-.6-4.4-1.3-5-5Zm0 15c-.4 2.9-1 3.5-4 4 3 .5 3.6 1.1 4 4 .4-2.9 1-3.5 4-4-3-.5-3.6-1.1-4-4Z"/></svg>`
@@ -11,11 +12,14 @@ const colored=(title,text,icon)=>`<div class="za-point"><i aria-hidden="true">${
 
 function evidence(facts,names,focus){
   const multi=facts.length>1
-  return facts.map(({id,m:[n,observed,unit,delta,gap,days,,peer,match]},i)=>{
+  return facts.map(({id,m:[n,observed,unit,delta,gap,days,,peer,match,checks]},i)=>{
+    const same=checks?.trend?.match
+    const coverage=multi&&checks?.trend?
+      `<p class="za-peer">${same?'同室数、同面积段的 '+same.groups+' 组涨跌中位数 '+change(same.change)+'，本期纳入 '+same.after+' 笔。'+(same.groups===1?'仅一组可比，代表性有限。':''):'两期没有足够的同室数、同面积段成交，暂不判断同类涨跌。'}</p>`:''
     const other=match&&peer!=null&&focus!=='同类参照'?`<p class="za-peer">同商圈${match[0]===4?'四室及以上':match[0]+' 室'}、相近面积的成交中，本小区单价中位数${Math.abs(peer)<.1?'与周边持平':(peer>0?'高于':'低于')+'参照组 '+value(Math.abs(peer),'%',1)}。本小区 ${match[1]} 笔，另有 ${match[3]} 个小区共 ${match[2]} 笔。</p>`:''
     return `<div class="za-subject">${multi?`<h3>${flag('甲乙丙',i)}${esc(names.get(id))}</h3>`:''}
       <div class="za-values">${metric('成交样本',value(n,' 笔'))}${metric('单价中位数',value(unit,' 元/㎡'))}${metric('首尾变化',change(delta))}</div>
-      ${multi?'':`<div class="za-values za-more">${metric('有成交月份',value(observed,' 个月'))}${metric('议价率中位数',value(gap,'%',1))}${metric('周期中位数',value(days,' 天',1))}</div>${other}`}
+      ${multi?coverage:`<div class="za-values za-more">${metric('有成交月份',value(observed,' 个月'))}${metric('议价率中位数',value(gap,'%',1))}${metric('周期中位数',value(days,' 天',1))}</div>${other}`}
     </div>`
   }).join('')
 }
@@ -30,23 +34,30 @@ function fallback(status,period){
   return `<div class="za-fallback"><h3>${title}</h3><p>${text}</p></div>`
 }
 
-function report(r,o){
+function report(r,o,body){
   const ready=r.status==='ready'&&r.advice
   const date=ready?new Date(r.created).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'}):''
+  const meta=`<div class="za-meta"><span>${ready?`AI 复核 · ${esc(r.model)}<br>${date}${r.cached?' · 已保存的报告':''}`:'统计解读 · 未使用模型结论'}</span>
+    ${r.admin&&r.status!=='sparse'&&r.status!=='limit'?'<button data-ai="refresh">重新生成</button>':''}</div>`
+  if(o.names.size===1&&r.facts[0].m?.[9]?.trend&&Array.isArray(o.rows)){
+    body.closest('dialog').classList.add('hc-dialog')
+    mountCheck(body,r,{...o,name:[...o.names.values()][0]},{meta,point:colored})
+    return
+  }
   const view=ready?`<div class="za-advice">
      ${colored('重点核查 · '+esc(r.advice.focus),r.advice.finding,'↗')}
      ${colored('可能的误判',r.advice.risk,'!')}
      ${colored('下一步核实',r.advice.next,'✓')}
    </div>`:fallback(r.status,o.period)
   const proof=`<div class="za-evidence">${evidence(r.facts,o.names,ready?r.advice.focus:null)}</div>`
-  return `${r.refresh_failed?'<p class="za-fallback">本次更新未完成，保留上次报告。</p>':''}
+  body.innerHTML=`${r.refresh_failed?'<p class="za-fallback">本次更新未完成，保留上次报告。</p>':''}
     ${ready?proof+view:view+proof}
     <details class="za-method"><summary>统计口径与样本范围</summary>
       <p>按${o.district?'各区':'各小区'}全部户型、面积的成交计算，未满月的数据不参与。单价取逐套中位数，首尾变化比较期初与期末各 ${o.period===4?12:3} 个月，任一端不足 3 笔不计算。议价率为挂牌价减成交价后除以挂牌价，负数表示溢价。缺失或有效样本不足时显示「—」。</p>
-      ${r.facts.some(x=>x.m[8])?'<p>参照组取同一商圈、主力居室相同、面积在本小区中位数上下 15% 内的成交。本小区至少 5 笔，参照组至少 3 个其他小区、10 笔。</p>':''}
+      ${o.names.size>1&&r.facts.some(x=>x.m[9]?.trend)?'<p>同类涨跌按各小区分别匹配。近半年或一年对比上一年同期，长区间对比区间内首尾月份对齐的年度。每个室数与 10 ㎡ 面积档两期各至少 2 笔，再对各组涨跌取中位数。小区之间的房屋条件仍可能不同。</p>':''}
+      ${o.names.size===1&&r.facts.some(x=>x.m[8])?'<p>参照组取同一商圈、主力居室相同、面积在本小区中位数上下 15% 内的成交。本小区至少 5 笔，参照组至少 3 个其他小区、10 笔。</p>':''}
     </details>
-    <div class="za-meta"><span>${ready?`AI 生成 · ${esc(r.model)}<br>${date}${r.cached?' · 已保存的报告':''}`:'统计解读 · 未使用模型结论'}</span>
-    ${r.admin&&r.status!=='sparse'&&r.status!=='limit'?'<button data-ai="refresh">重新生成</button>':''}</div>`
+    ${meta}`
 }
 
 function preview(o){
@@ -54,9 +65,9 @@ function preview(o){
     <div class="za-badge">会员报告预览</div>
     <h3>${o.names.size>1?'把几个选择放在同一时间段里看':'哪些成交能作为价格参照？'}</h3>
     <p>${esc(o.preview)}</p>
-    ${colored('成交与议价','对照单价、挂牌让价幅度和成交周期，找出值得核实的变化。','↗')}
-    ${colored('样本与风险','检查成交月份是否集中，面积与户型的变化会不会影响判断。','!')}
-    ${colored('看房核查清单','根据这组样本，列出下一步需要核对的记录。','✓')}
+    ${o.names.size>1?colored('成交与议价','比较各组的价格、成交周期和样本范围。','↗'):colored('同类房价怎么变','按室数和每 10 ㎡ 分组，再分楼层，看看同类成交和全小区涨跌是否一致。','↗')}
+    ${o.names.size>1?colored('可比性','核查整组价差是否可能来自房型构成。','!'):colored('换个小区能省多少','在同一商圈对齐室数和面积，比较总价、单价和实际买到的面积。','!')}
+    ${o.names.size>1?colored('下一步核实','根据差异列出需要补充的材料。','✓'):colored('核对具体房源','输入面积、楼层与报价，查相似成交和议价差额，生成可以直接发给经纪人的问题。','✓')}
     <div class="za-buttons"><button data-ai="login">${o.signed?'兑换会员码':'登录 / 兑换会员码'}</button><button data-ai="buy">购买会员</button></div>
     <p class="za-fine">AI 分析包含在会员权益内，不额外扣次。仅分析当前可查看的数据。</p></div>`
 }
@@ -82,7 +93,7 @@ export function analysisPanel({load,login,buy}){
       <button type="button" data-ai="close" aria-label="关闭分析" autofocus>×</button>
       <h2 id="zaHeading">${esc(name)}</h2>
       <p>${o.scope==='bj-current'?'北京最新成交':o.scope==='bj-history'?'北京免费历史':'上海历史样本'} · ${periods[o.period]} · ${esc(o.start)} 至 ${esc(o.end)}</p>
-      <small>全部户型与面积 · 仅统计完整月 · 不额外扣次</small></div>
+      <small>${multi?'全部户型与面积':'小区概况含全部户型'} · 仅统计完整月 · 不额外扣次</small></div>
       <div class="za-body" aria-live="polite"></div></div>`
     document.getElementById('zhFoot').before(el)
     const body=el.querySelector('.za-body')
@@ -92,8 +103,8 @@ export function analysisPanel({load,login,buy}){
       const current=()=>dialog===el&&!controller.signal.aborted
       const request={scope:o.scope,period:o.period,ids:[...o.names.keys()],refresh,receipt:o.receipt||null}
       body.innerHTML=`<div class="za-pending" role="status"><div class="za-spin">${stars}</div>
-         <h3>${refresh?'正在更新报告':'正在分析成交样本'}</h3><p>核对样本覆盖、价格变化和可比性</p><i></i><i></i><i></i></div>`
-      el.scrollTop=0
+         <h3>${refresh?'正在更新报告':'正在分析成交样本'}</h3><p>正在核对成交时段、同类房型与价差</p><i></i><i></i><i></i></div>`
+      el.scrollTop=0;body.scrollTop=0;body.onclick=null
       try{
         for(let i=0;i<15;i++){
           if(!current())return
@@ -106,7 +117,7 @@ export function analysisPanel({load,login,buy}){
           }
           if(r.scope!==o.scope||r.period!==o.period||r.facts?.length!==o.names.size||
             !r.facts.every(x=>o.names.has(x.id)))throw Error('report_unavailable')
-          body.innerHTML=report(r,o)
+          report(r,o,body)
           return
         }
         throw Error('busy')

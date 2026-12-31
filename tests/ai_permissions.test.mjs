@@ -10,7 +10,7 @@ before(async()=>{
  create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,is_anonymous boolean);
  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
  grant usage on schema auth,public to anon,authenticated,service_role;`);
- for(const f of ['202609170001_account_entitlements.sql','202609170002_catalog_and_read_limits.sql','202609170003_admin_and_view_quotas.sql','202609220007_market_cache.sql','202609220009_market_private_pages.sql','202612200010_paid_after_jan01.sql','202612310014_community_insight.sql'])await db.exec(await readFile(new URL('../supabase/migrations/'+f,import.meta.url),'utf8'));
+ for(const f of ['202609170001_account_entitlements.sql','202609170002_catalog_and_read_limits.sql','202609170003_admin_and_view_quotas.sql','202609220007_market_cache.sql','202609220009_market_private_pages.sql','202612200010_paid_after_jan01.sql','202612310014_community_insight.sql','202612310015_home_check.sql'])await db.exec(await readFile(new URL('../supabase/migrations/'+f,import.meta.url),'utf8'));
  await db.exec(`insert into auth.users values('${buyer}','buyer@example.test',now(),false),('${admin}','admin@example.test',now(),false),('${other}','other@example.test',now(),false);
  insert into housing_private.super_admins values('${admin}',true,now());
  insert into housing_private.communities(id,district,business_area,community) values(1,'测试','测试','甲');
@@ -34,7 +34,7 @@ async function loadFacts(){
    update housing_private.paid_tokens set used_views=max_views;`)
  for(const scope of ['bj-history','bj-current','sh-history']){
   for(const [id,name,n] of [[a,'甲',12],[b,'乙',66],[c,'丙',2],['d:甲','甲',56],['d:乙','乙',65]]){
-   const row=[n,6,43088,-1,6,44,77,6,[2,15,30,4]]
+   const row=[n,6,43088,-1,6,44,77,6,[2,15,30,4],{trend:{raw:-3}},[{id:b,n:6,unit:52345}]]
    await db.query("insert into housing_private.insight_facts values(repeat('b',64),$1,$2,$3,$4)",
     [scope,id,JSON.stringify(['测试','测试',name]),JSON.stringify(Array(5).fill(row))])
   }
@@ -105,11 +105,18 @@ test('last-view receipt is scoped to one home, no cross-cache, no extra billing,
  assert.equal((await q(buyer,{receipt,refresh:true})).error,'membership_required')
  const job=await q(buyer,{receipt})
  assert.equal(job.status,'generate');assert.equal(job.facts[0].m[7],null)
+ assert.equal(job.facts[0].m[8],null)
+ assert.equal(job.facts[0].m[9].trend.raw,-3)
+ assert.equal(job.facts[0].m[10],null)
+ assert.doesNotMatch(JSON.stringify(job),/52345/)
  assert.equal((await q(buyer,{receipt,lease:job.lease,value:advice})).status,'ready')
- assert.equal((await q(buyer,{receipt})).cached,true)
+ const reread=await q(buyer,{receipt})
+ assert.equal(reread.cached,true)
+ assert.equal(reread.facts[0].m[10],null)
  assert.equal((await q(admin,{receipt})).status,'generate')
  const current=await q(buyer,{scope:'bj-history'})
  assert.equal(current.status,'generate')
+ assert.equal(current.facts[0].m[10][0].unit,52345)
  await db.exec("update housing_private.paid_tokens set revoked_at=now()")
  assert.equal((await q(buyer,{scope:'bj-history',lease:current.lease,value:advice})).error,'membership_required')
  assert.equal((await q(buyer,{receipt})).error,'membership_required')

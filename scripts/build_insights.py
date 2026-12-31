@@ -18,6 +18,7 @@ from statistics import median
 from build_explorer import WEB, PRIVATE, PERIODS, encode, read, month, med
 from cloud_price_mask import local
 from price_mask import load_price_key, mask_prices
+from home_check import transaction, windows as comparison_windows, assessment, alternatives
 
 DATASETS = {'bj-history': (463664, '2026-01-01', 7945), 'bj-current': (524893, '2026-11-09', 7951),
             'sh-history': (298685, '2025-08-02', 13057)}
@@ -50,7 +51,7 @@ def match(subject, rows, peers, facts):
         return
     other = peers[rooms]
     lo_i, hi_i = bisect.bisect_left(other, (lo,)), bisect.bisect_right(other, (hi, float('inf')))
-    pool = [(price, cid) for _, price, cid in other[lo_i:hi_i] if cid != subject]
+    pool = [(r[1], r[2]) for r in other[lo_i:hi_i] if r[2] != subject]
     if len(pool) >= 10 and len({cid for _, cid in pool}) >= 3:
         facts[7] = round((median(own_prices) / median(p for p, _ in pool)-1)*100, 1)
         facts[8] = [rooms, len(own_prices), len(pool), len({cid for _, cid in pool})]
@@ -59,24 +60,24 @@ def match(subject, rows, peers, facts):
 def sales(city, catalog, source, key):
     if city == 'bj':
         with read(WEB/'transactions.sqlite3') as db:
-            for d, b, c, day, area, unit, price, listing, days, rooms in db.execute("""
+            for d, b, c, day, area, unit, price, listing, days, rooms, floor, layout in db.execute("""
                 select d.name,b.name,c.name,t.sale_date,t.area/100.0,t.unit_price,
-                t.sale_price/100.0,t.listing_price/100.0,t.cycle_days,l.rooms
+                t.sale_price/100.0,t.listing_price/100.0,t.cycle_days,l.rooms,f.name,l.name
                 from transactions t join communities c on c.id=t.community_id
                 join business_areas b on b.id=c.business_area_id join districts d on d.id=b.district_id
-                left join layouts l on t.layout_id=l.id order by t.rowid"""):
+                left join layouts l on t.layout_id=l.id left join floors f on t.floor_id=f.id order by t.rowid"""):
                 date = str(day)
-                yield (d,b,c), f'{date[:4]}-{date[4:6]}-{date[6:]}', area, unit, price, listing, days, rooms
+                yield (d,b,c), f'{date[:4]}-{date[4:6]}-{date[6:]}', area, unit, price, listing, days, rooms, floor, layout
         path = source
         q = """select id,district,business_area,community,sale_date,area,unit_price,
-               sale_price,listing_price,cycle_days,rooms from transactions where sale_date>='2026-01-02' order by id"""
+               sale_price,listing_price,cycle_days,rooms,floor,layout from transactions where sale_date>='2026-01-02' order by id"""
     else:
         path = catalog/'sh.sqlite3'
-        q = 'select rowid,district,areaName,name,date,area,unit,sold,ask,days,rooms from sales order by rowid'
+        q = 'select rowid,district,areaName,name,date,area,unit,sold,ask,days,rooms,floor,layout from sales order by rowid'
     with read(path) as db:
-        for identity,d,b,c,day,area,unit,price,listing,days,rooms in db.execute(q):
+        for identity,d,b,c,day,area,unit,price,listing,days,rooms,floor,layout in db.execute(q):
             price,listing,unit = mask_prices(key,city,identity,price,listing,unit)
-            yield (d,b,c),day,area,unit,price,listing,days,rooms
+            yield (d,b,c),day,area,unit,price,listing,days,rooms,floor,layout
 
 
 def build_city(city, catalog, source, out):
@@ -86,9 +87,8 @@ def build_city(city, catalog, source, out):
     public = json.loads(gzip.decompress((WEB/f'{city}-explorer.json.gz').read_bytes()))
     known = {home[0]:home for home in public['homes']}
     grouped = defaultdict(list)
-    for place, day, area, unit, price, ask, days, rooms in sales(city, catalog, source, key):
-        grouped[place].append((day[:7],unit,area,int(rooms[0]) if rooms in ('1室','2室','3室','4室及以上') else 0,
-                               (1-price/ask)*100 if ask and ask>0 else None,days if days and days>0 else None,day))
+    for place, *fields in sales(city, catalog, source, key):
+        grouped[place].append(transaction(*fields))
     for scope, (n, last, home_count) in DATASETS.items():
         if not scope.startswith(city+'-'):
             continue
@@ -103,6 +103,7 @@ def build_city(city, catalog, source, out):
         items = {p:[] for p in selected}
         regions = defaultdict(list)
         for idx,(start,through,count) in enumerate(windows):
+            bounds = comparison_windows(start, through, count)
             by_area, by_district = defaultdict(dict),defaultdict(list)
             for p, all_rows in selected.items():
                 rows = [t for t in all_rows if start<=t[0]<=through]
@@ -112,8 +113,8 @@ def build_city(city, catalog, source, out):
                 peers = defaultdict(list)
                 for p, rows in places.items():
                     for t in rows:
-                        if t[3]:
-                            peers[t[3]].append((t[2],t[1],codes[p]))
+                        if t[10]:
+                            peers[t[3]].append((t[2],t[1],codes[p],t[7]))
                 for group in peers.values():
                     group.sort()
                 for p,rows in places.items():
@@ -123,7 +124,9 @@ def build_city(city, catalog, source, out):
                         h = known[codes[p]]
                         if list(p) != h[1:4] or [facts[0],facts[2]] != h[6+idx][:2]:
                             raise ValueError('Public report and dashboard differ')
-                    items[p].append(facts)
+                    extra = assessment(rows, selected[p], bounds)
+                    options = alternatives(codes[p], peers, extra.get('typical'))
+                    items[p].append(facts + [extra, options])
             for district,rows in by_district.items():
                 regions[district].append(metrics(rows,start,through,count))
         for p,values in sorted(items.items()):

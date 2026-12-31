@@ -895,7 +895,7 @@
     const full = unmetered(user);
     const detail = context === "detail", city = context === "city", homes = context === "homes";
     const cta = (action, label) => `<button data-action="${action}">${label} <span aria-hidden="true">›</span></button>`;
-    const wrap = (title, text, button2 = "", style = "") => `<div class="z-pass ${style}"><div><strong>${title}</strong><p>${text}</p></div>${button2}</div>`;
+    const wrap = (title2, text, button2 = "", style = "") => `<div class="z-pass ${style}"><div><strong>${title2}</strong><p>${text}</p></div>${button2}</div>`;
     if (full) {
       if (detail) return wrap("已开通最新成交", "查看北京成交至 2026-11-09，不扣次数。", cta("unlock", "重试"), "is-current");
       return wrap("北京成交更新至 2026-11-09", homes ? "榜单统计至10月，点进小区可看11月成交。" : "11月仅含1至9日，统计截至10月", city ? cta("market", "市场报告") : "", "is-current");
@@ -1041,7 +1041,7 @@
     const firstEnd = monthShift(start2, width - 1), lastStart = monthShift(end, 1 - width);
     const left = tx.filter((r) => r[0] <= firstEnd);
     const right = tx.filter((r) => r[0] >= lastStart);
-    const change2 = Math.min(left.length, right.length) >= 3 ? delta(price(right), price(left)) : null;
+    const change3 = Math.min(left.length, right.length) >= 3 ? delta(price(right), price(left)) : null;
     const available = (i) => tx.filter((r) => r[i] != null).length >= 3 ? quantile(tx.map((r) => r[i])) : null;
     return {
       name,
@@ -1051,7 +1051,7 @@
       unit: price(tx),
       value: available(6),
       size: available(2),
-      change: change2,
+      change: change3,
       gap: quantile(listed),
       gapN: listed.length,
       days: quantile(cycles),
@@ -1080,14 +1080,14 @@
     };
   }
   function overview(s, months, width) {
-    const title = `<b>${esc(s.name)} · ${(0, import_market.fmt)(s.n)} 笔</b>`;
-    if (s.n < 3) return `<div class="z-stat">${title}<p class="z-hint">区间样本不足 3 笔，暂不计算中位数与涨跌幅。</p></div>`;
+    const title2 = `<b>${esc(s.name)} · ${(0, import_market.fmt)(s.n)} 笔</b>`;
+    if (s.n < 3) return `<div class="z-stat">${title2}<p class="z-hint">区间样本不足 3 笔，暂不计算中位数与涨跌幅。</p></div>`;
     const coverage = `${s.observed} / ${months} 个月有成交记录`;
     const density = s.observed < Math.ceil(months * 0.75) ? "空白月份仅代表未收录成交" : s.n >= 12 ? "样本较连续" : "样本总量较少";
     const reason = width ? "首尾至少一段不足 3 笔，暂不计算涨跌幅" : "单月不计算区间涨跌幅";
     const gap = s.gapN >= 3 ? (0, import_market.fmt)(s.gap, 2) + "%" : "—";
     const days = s.daysN >= 3 ? (0, import_market.fmt)(s.days, 1) : "—";
-    return `<div class="z-stat z-profile">${title}
+    return `<div class="z-stat z-profile">${title2}
     <div class="z-facts">
       <div>单价（元/㎡）<b>${(0, import_market.fmt)(s.unit)}</b></div>
       <div>总价（万）<b>${(0, import_market.fmt)(s.value, 2)}</b></div>
@@ -1126,21 +1126,370 @@
   </details>`;
   }
 
+  // static/explorer/quote-check.mjs
+  var finite = (x) => Number.isFinite(x) && x > 0;
+  var median = (values) => percentile(values, 0.5);
+  function percentile(values, q) {
+    if (!values.length) return null;
+    const a = values.slice().sort((a2, b) => a2 - b), pos = (a.length - 1) * q, i = Math.floor(pos);
+    return a[i] + (a[Math.ceil(pos)] - a[i]) * (pos - i);
+  }
+  function bedrooms2(layout) {
+    const x = String(layout ?? "").trim().match(/^(\d+|[一二三四五六七八九十])\s*(?:室|居|房)/);
+    return x ? Math.min(4, Number(x[1]) || "一二三四五六七八九十".indexOf(x[1]) + 1) : 0;
+  }
+  function level(floor) {
+    return String(floor ?? "").trim().match(/^[底低中高顶]/)?.[0] || "";
+  }
+  function validSale(r) {
+    return finite(r.area) && finite(r.unit_price) && finite(r.sale_price) && bedrooms2(r.layout) > 0 && !/车位|车库|商铺|写字楼|办公室|办公楼|商办|底商|储藏室/.test(r.layout) && !/^地下/.test(String(r.floor ?? "").trim()) && Math.abs(r.unit_price * r.area / 1e4 / r.sale_price - 1) <= 0.02;
+  }
+  function defaultInput(rows, typical2, room, size) {
+    const band = size ? size.split(",").map(Number) : null;
+    const selected = rows.filter((r) => validSale(r) && (!room || r.layout === room) && (!band || r.area >= band[0] && r.area < band[1]));
+    let count = bedrooms2(room) || (!band ? typical2?.rooms : 0);
+    if (!count) {
+      const freq = [0, 0, 0, 0, 0];
+      selected.forEach((r) => freq[bedrooms2(r.layout)]++);
+      count = freq.indexOf(Math.max(...freq));
+    }
+    const mid = room || size || !typical2 ? median(selected.filter((r) => bedrooms2(r.layout) === count).map((r) => r.area)) : typical2.area;
+    return { area: mid ? Number(mid.toFixed(2)) : "", rooms: count || "", level: "", tol: 15 };
+  }
+  function evaluate(rows, input) {
+    const { area, rooms: rooms2, level: floor = "", tol = 15, ask = null, bid = null, extra = null } = input;
+    if (!finite(area) || area > 2e3 || ![1, 2, 3, 4].includes(rooms2) || !["", "低", "底", "中", "高", "顶"].includes(floor) || ![5, 10, 15].includes(tol) || [ask, bid].some((v) => v != null && (!finite(v) || v > 1e6)) || extra != null && (!Number.isFinite(extra) || extra < 0 || extra > 1e6)) return null;
+    const lo = Number((area * (1 - tol / 100)).toFixed(2)), hi = Number((area * (1 + tol / 100)).toFixed(2));
+    const eligible = rows.filter(validSale);
+    const sizes = eligible.filter((r) => r.area >= lo && r.area <= hi);
+    const same = sizes.filter((r) => bedrooms2(r.layout) === rooms2);
+    const strict = same.filter((r) => !floor || level(r.floor) === floor).sort((a, b) => b.sale_date.localeCompare(a.sale_date) || Math.abs(a.area - area) - Math.abs(b.area - area));
+    const n = strict.length, units2 = strict.map((r) => r.unit_price).sort((a, b) => a - b);
+    const mid = n >= 3 ? median(units2) : null;
+    const observed = new Set(strict.map((r) => r.sale_date.slice(0, 7))).size;
+    const enough = n >= 5 && observed >= 3;
+    const result = {
+      area,
+      rooms: rooms2,
+      lo,
+      hi,
+      floor,
+      n,
+      observed,
+      excluded: rows.length - eligible.length,
+      sizeN: sizes.length,
+      roomN: same.length,
+      unknown: same.filter((r) => !level(r.floor)).length,
+      samples: strict.slice(0, 5),
+      mid,
+      latest: strict[0]?.sale_date,
+      sensitivity: n >= 4 ? [median(units2.slice(0, -1)), median(units2.slice(1))] : null,
+      range: enough ? [0.25, 0.75].map((q) => percentile(units2, q) * area / 1e4) : null,
+      offers: [],
+      saving: ask && bid ? ask - bid : null,
+      extra
+    };
+    for (const [title2, total] of [["挂牌", ask], ["意向", bid]]) {
+      if (!total) continue;
+      const unit = total * 1e4 / area;
+      result.offers.push({
+        title: title2,
+        total,
+        unit,
+        subtotal: extra != null ? total + extra : null,
+        diff: enough ? total - mid * area / 1e4 : null,
+        pct: enough ? (unit / mid - 1) * 100 : null,
+        lower: enough ? units2.filter((x) => x < unit).length : null
+      });
+    }
+    if (ask && enough) {
+      const pairs = strict.filter((t) => finite(t.listing_price));
+      const gaps = pairs.map((t) => (1 - t.sale_price / t.listing_price) * 100);
+      if (gaps.length >= 5 && new Set(pairs.map((t) => t.sale_date.slice(0, 7))).size >= 3) {
+        const want = bid ? 100 * (1 - bid / ask) : 100 * (1 - mid * area / 1e4 / ask);
+        result.negotiation = {
+          n: gaps.length,
+          median: median(gaps),
+          want,
+          fromBid: !!bid,
+          reached: gaps.filter((g) => g + 1e-8 >= want).length
+        };
+      }
+    }
+    return result;
+  }
+
+  // static/explorer/home-check.js
+  var num = (x, d = 1) => Number.isFinite(x) ? (0, import_market.fmt)(x, d) : "—";
+  var yuan = (x) => num(x, 0);
+  var ratio = (v, w) => (v / w - 1) * 100;
+  var change = (v) => Number.isFinite(v) ? (v >= 0.05 ? "+" : "") + (Math.abs(v) < 0.05 ? "0" : num(v)) + "%" : "—";
+  var rooms = (n) => n === 4 ? "四室及以上" : n + " 室";
+  var money = (x) => num(x) + " 万";
+  var personalMoney = (x) => num(x, 2) + " 万";
+  var signedMoney = (x) => Math.abs(x) < 0.05 ? "基本持平" : (x > 0 ? "高 " : "低 ") + money(Math.abs(x));
+  var when = (a, b) => esc(a.replace("-", ".")) + " – " + esc(b.replace("-", "."));
+  var cell = (label, value2, small = "") => `<div><small>${label}</small><strong>${value2}</strong>${small ? `<small>${small}</small>` : ""}</div>`;
+  var note = (text) => `<p class="hc-note">${text}</p>`;
+  var title = (s, k = "") => `<div class="hc-title"><h3>${s}</h3>${k ? `<small>${k}</small>` : ""}</div>`;
+  var card = (content, style = "") => `<section class="hc-card ${style}">${content}</section>`;
+  var table = (labels2, rows, cls = "") => `<table class="hc-table ${cls}"><thead><tr>${labels2.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+   <tbody>${rows.map((values) => `<tr>${values.map((v) => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  var quoteJump = `<button type="button" class="hc-go" data-hc="quote">拿一套报价来比 <span>→</span></button>`;
+  var lastDay = (s) => (/* @__PURE__ */ new Date(s + "T00:00:00+08:00")).getTime();
+  var dated = (s) => s && Date.now() - lastDay(s) > 120 * 864e5;
+  var proportion = (a, b) => b ? num(100 * a / b, 0) + "%" : "—";
+  var verdict = (n, match, raw, floor) => {
+    if (!match) return n ? "找不到足够的同类成交" : "这段时间没有完整月成交";
+    if (match.groups < 2 || match.after < n * 0.25) return "可比房型太少，先看具体成交";
+    if (raw * match.change < 0 && Math.abs(raw) >= 1 && Math.abs(match.change) >= 1) return "换成同类房源，涨跌方向反转";
+    if (floor && floor.groups >= 2 && floor.change * match.change < 0 && Math.abs(floor.change) >= 1 && Math.abs(match.change) >= 1) return "楼层不同，涨跌结论也不同";
+    if (Math.abs(match.change) < 1) return "同类成交单价变化不到 1%";
+    if (match.down === match.groups) return match.groups + " 组可比房型的单价全部回落";
+    if (match.change < 0 && match.down / match.groups >= 0.65) return "多数可比房型单价回落";
+    return match.change > 0 ? "同类房型的涨跌中位数为正" : "同类房型的涨跌中位数为负";
+  };
+  function movement(m, period) {
+    const { dates: [from, to, start2, end], a, b, raw, match: h, floor: f } = m[9].trend;
+    const label = period < 2 ? "同比" : "跨年对比";
+    const titleText = verdict(b[0], h, raw, f);
+    const base = Number.isFinite(raw);
+    const explain = !h ? base ? "两期都能计算整体中位数，但同室数、同面积段的成交不够，无法分辨房型变化的影响。" : "两期中至少一期不足 3 笔，暂不计算整体涨跌。" : h.groups < 2 || h.after < b[0] * 0.25 ? `本期 ${b[0]} 笔里只有 ${h.after} 笔能和基期配成 ${h.groups} 组。这个结果只适用于这些组。` : `本期 ${b[0]} 笔中，${h.after} 笔能按室数和每 10 ㎡ 与基期配对。` + (h.down === h.groups ? "" : `${h.groups} 组里有 ${h.down} 组回落。`) + (f && f.groups >= 2 && f.change * h.change > 0 ? "再细分楼层后，整体方向仍一致。" : Math.abs(raw - h.change) >= 3 ? "调整房型构成前后相差 " + num(Math.abs(raw - h.change)) + " 个百分点。" : "未控制楼号、朝向和装修。");
+    let detail = table(["成交窗口", "笔数", "单价中位数"], [[when(from, to), a[0], yuan(a[1])], [when(start2, end), b[0], yuan(b[1])]]);
+    if (h) detail += `<h4>可比组举例 · 元/㎡</h4>` + table(["户型 / ㎡", "基期", "本期", "变化"], h.examples.map(([r, area, n, k, x, y]) => [
+      rooms(r) + `<small>${area}–${area + 10}</small>`,
+      yuan(x) + `<small>${n} 笔</small>`,
+      yuan(y) + `<small>${k} 笔</small>`,
+      change(ratio(y, x))
+    ])) + note(`基期 ${h.before} 笔、本期 ${h.after} 笔进入可比组。每期每组至少 2 笔，先算各组单价中位数的涨跌，再取各组涨跌的中位数。面积分档含下限、不含上限。${f ? "再分楼层有 " + f.groups + " 组，分别纳入 " + f.before + " 和 " + f.after + " 笔。" : ""}`);
+    return card(`<span class="hc-kicker">${label} · 同类成交</span><h3 class="hc-headline">${titleText}</h3>
+    <p class="hc-period">${when(from, to)} → ${when(start2, end)}</p>
+    <div class="hc-numbers">${cell("全小区", change(raw), a[0] + " → " + b[0] + " 笔")}${cell("同室数与面积段", change(h?.change), h ? h.groups + " 组" : "未配对")}${cell("再分楼层", change(f?.change), f ? f.groups + " 组" : "未配对")}</div>
+    <p>${explain}</p>
+    ${m[3] != null && base && Math.abs(raw - m[3]) >= 5 ? note("所选时段首尾各 " + (period === 4 ? 12 : 3) + " 个月相比为 " + change(m[3]) + "，与上方同期比较的时间窗口不同。") : ""}
+    <details class="hc-details"><summary>查看两期样本与分组</summary>${detail}</details>`, "hc-move");
+  }
+  function typical(m, options, o) {
+    const x = m[9].typical;
+    if (!x) return card(title("哪类房子可以参考？") + `<p>区间内收录 ${m[0]} 笔，没有找到至少 3 笔同室数、相近面积的成交。可以指定目标面积和楼层逐条查。</p>` + quoteJump);
+    const peers = options?.map((p) => ({ ...p, name: o.label(p.id) })).filter((p) => p.name) || [];
+    const band = `${rooms(x.rooms)} · ${num(x.lo, 2)}–${num(x.hi, 2)} ㎡`;
+    const status = x.n < 5 ? "只有 " + x.n + " 笔，不报价格区间" : x.months < 3 ? "成交不足 3 个月，不报价格区间" : "中间一半成交总价";
+    const range = x.n >= 5 && x.months >= 3 ? `<strong class="hc-range">${num(x.total[0])}–${num(x.total[2])} <small>万元</small></strong>` : "";
+    const stamp = `样本分布在 ${x.months} 个月。最近一笔 ${esc(x.last)}。`;
+    return card(`${title("成交较多的房型", x.n + " 笔")}<h4 class="hc-cohort">${band}</h4>
+    <p class="hc-range-label">${status}</p>${range}
+    <div class="hc-facts">${cell("总价中位数", money(x.total[1]))}${cell("单价中位数", yuan(x.unit[1]) + " 元/㎡")}</div>
+    ${note(stamp + (dated(x.last) ? "距今已超过 120 天，需补查新成交。" : ""))}${quoteJump}`, "hc-typical") + card(title("同商圈还有哪些选择？", "同室数 · 同面积范围") + (peers.length ? peerTable(x, peers, o.name) : `<p>${options == null ? "当前仅解锁本小区，未读取其他小区的最新成交。" : "这组条件下，未找到至少 3 笔成交的其他小区。可换较长时段再看。"}</p>`), "hc-peers");
+  }
+  function peerTable(x, peers, name) {
+    const ref = peers.find((p) => (x.unit[1] - p.unit) * (x.total[1] - p.total) < 0 && Math.abs(ratio(x.unit[1], p.unit)) >= 1 && Math.abs(ratio(x.total[1], p.total)) >= 1) || peers[0];
+    const pct2 = ratio(x.unit[1], ref.unit), diff = x.total[1] - ref.total;
+    const dir = Math.abs(pct2) < 0.05 ? "接近" : (pct2 > 0 ? "高 " : "低 ") + num(Math.abs(pct2)) + "%";
+    const row = (p) => [`<b>${esc(p.name)}</b><small>${p.n} 笔</small>`, num(p.area), yuan(p.unit), num(p.total)];
+    const list = [row({ name, n: x.n, area: x.area, unit: x.unit[1], total: x.total[1] }), ...peers.map(row)];
+    const adjustment = `都按 ${num(x.area, 2)} ㎡ 折算，本小区总价${signedMoney((x.unit[1] - ref.unit) * x.area / 1e4)}。`;
+    return `<p class="hc-direct">和 <b>${esc(ref.name)}</b> 相比，所选小区单价中位数${dir}，总价中位数${pct2 * diff < 0 ? "反而" : ""}${signedMoney(diff)}。</p>
+    ${table(["小区", "面积 ㎡", "单价 元/㎡", "总价 万"], list, "hc-local")}
+    ${note(`表中均为各列中位数。两组面积中位数相差 ${num(Math.abs(x.area - ref.area), 2)} ㎡。${adjustment}各小区楼层、房龄、装修可能不同。`)}`;
+  }
+  function contracts(m) {
+    const terms = m[9].terms;
+    if (!terms) return "";
+    const { listed, discount, days, slow, cheaper, duration } = terms;
+    const gap = listed >= 3 ? `${cheaper} / ${listed} 笔低于挂牌价成交。逐笔拿挂牌价减成交价，差额中位数为 ${money(discount[1])}。` + (listed >= 5 ? `中间一半在 ${num(discount[0])} 至 ${money(discount[2])} 之间。` : "") : "有挂牌价的记录不足 3 笔，无法判断挂牌与成交的差距。";
+    const daysText = days >= 3 ? `${days} 笔记录了成交周期，其中 ${slow} 笔超过 90 天，占 ${proportion(slow, days)}。` + (duration[2] != null ? "约 75% 在 " + num(duration[2]) + " 天内成交。" : "") : "记录成交周期的样本不足 3 笔。";
+    return card(`${title("挂牌到签约", "全小区 · " + m[0] + " 笔")}
+    <div class="hc-facts">${cell("议价率中位数", m[4] != null ? num(m[4]) + "%" : "—")}${cell("成交周期中位数", m[5] != null ? num(m[5]) + " 天" : "—")}</div>
+    <p>${gap}</p><p>${daysText}</p>${note("挂牌记录可能已经调过价。周期只包含已成交房源，做置换计划还要核对未售挂牌。")}`, "hc-terms");
+  }
+  function quoteForm(o, x, seed) {
+    const field = (label, id, value2 = "", placeholder = "选填") => `<label>${label}
+    <input type="text" autocomplete="off" inputmode="decimal" data-field="${id}" value="${esc(value2)}" placeholder="${placeholder}" maxlength="11"></label>`;
+    const select = (label, id, choices, value2) => `<label>${label}<select data-field="${id}">${choices.map(([v, s]) => `<option value="${v}" ${v === value2 ? "selected" : ""}>${s}</option>`).join("")}</select></label>`;
+    const floor = [["", "不限"], ["底", "底层"], ["低", "低楼层"], ["中", "中楼层"], ["高", "高楼层"], ["顶", "明确顶层"]];
+    return `<div class="hc-private">
+    <form class="hc-card hc-form" autocomplete="off">
+    ${title("核对一套房的报价", "仅在本机计算")}
+    ${note(o.room || o.size ? "按详情页筛选预填面积和室数，可改为目标房源的实际条件。" : x ? "按常见房型预填，可改成目标房源的证载面积和室数。" : "填写目标房源的证载面积和室数，再看有哪些相近成交。")}
+    <div class="hc-fields">
+     <div class="hc-span">${select("报价参照时段 · 截至 " + esc(o.end), "window", [[6, "最近 6 个完整月"], [12, "最近 12 个完整月"], [24, "最近 24 个完整月"]], o.period === 0 ? 6 : 12)}</div>
+     ${field("面积 ㎡", "area", seed.area, "必填")}
+     ${select("户型", "rooms", [["", "选择室数"], ...[1, 2, 3, 4].map((n) => [n, rooms(n)])], seed.rooms)}
+     ${select("楼层档", "level", floor, seed.level)}
+     ${select("面积范围", "tol", [5, 10, 15].map((t) => [t, "± " + t + "%"]), seed.tol)}
+     ${field("挂牌价 万", "ask") + field("意向价 万", "bid")}
+    </div>
+    <details class="hc-cost"><summary>计入装修、税费等已知支出</summary>${field("额外费用合计 万", "extra", "", "填写已核实金额")}</details>
+    <button class="hc-go" type="submit">核对报价与成交</button>
+    ${note("本页输入仅用于本次试算。关闭分析后清空，意向价按你的假设计算。")}
+    </form>
+    <div class="hc-result" aria-live="polite" tabindex="-1"></div></div>`;
+  }
+  function formInput(form) {
+    const query = {};
+    form.querySelectorAll("[data-field]").forEach((el) => {
+      const k = el.dataset.field, v = el.value.trim();
+      query[k] = k === "level" ? v : v === "" ? null : /^\d+(?:\.\d{1,2})?$/.test(v) ? Number(v) : NaN;
+    });
+    return query;
+  }
+  function sampleTable(samples) {
+    return table(["日期 / 户型", "楼层 / ㎡", "单价 元/㎡", "总价 万"], samples.map((r) => [
+      `${esc(r.sale_date.slice(2).replaceAll("-", "."))}<small>${esc(r.layout || "未知")}</small>`,
+      `${esc((r.floor || "未标注").split(/[（( ]/)[0])}<small>${num(r.area, 2)}</small>`,
+      yuan(r.unit_price),
+      num(r.sale_price, 2)
+    ]), "hc-sales");
+  }
+  function answer(q, o) {
+    if (!q) return card(`<h3>补充房源信息</h3><p>请选择室数，面积在 0 到 2,000 ㎡ 之间。金额用万元填写正数，均支持两位小数。</p>`);
+    const scope = rooms(q.rooms) + " · " + num(q.lo, 2) + "–" + num(q.hi, 2) + " ㎡" + (q.floor ? " · " + q.floor + "层档" : "");
+    let outcome = "";
+    if (!q.range) {
+      outcome = `<div class="hc-warn"><b>${q.n === 0 ? "没有直接可比成交" : q.n < 5 ? "同类样本少于 5 笔" : "成交集中在不到 3 个月"}</b>
+      <p>${q.floor === "顶" ? "只认明确标注的顶层，高楼层未计入。" : ""}${q.floor && q.roomN > q.n ? "放宽楼层可看到 " + q.roomN + " 笔同类成交，不能直接用来给这套定价。" : "可扩大时间范围或向经纪人补查同楼栋记录。"}</p></div>`;
+    } else {
+      outcome = `<p class="hc-range-label">按 ${num(q.area, 2)} ㎡ 折算 · 中间一半单价对应的总价</p>
+      <strong class="hc-range">${num(q.range[0])}–${num(q.range[1])} <small>万元</small></strong>
+      ${note("以同类单价中位数 " + yuan(q.mid) + " 元/㎡ 折算为 " + money(q.mid * q.area / 1e4) + "。仅对应所选历史样本。")}`;
+    }
+    const offers = q.offers.map((p) => {
+      const desc = p.pct == null ? "条件不足，暂不判断高低" : Math.abs(p.pct) < 0.05 ? "接近可比单价中位数" : `比同类中位单价折算${signedMoney(p.diff)}（${change(p.pct)}）`;
+      return `<div class="hc-offer"><div><strong>${p.title} ${personalMoney(p.total)}</strong><small>${yuan(p.unit)} 元/㎡</small></div>
+      <p>${desc}${p.lower == null ? "" : "。" + q.n + " 笔中有 " + p.lower + " 笔单价更低"}。</p>
+      ${p.subtotal == null ? "" : note("计入已知支出后小计 " + personalMoney(p.subtotal) + "，未填费用另计。")}</div>`;
+    }).join("");
+    const timing = dated(q.latest) ? `<p class="hc-warn">最新可比成交在 ${esc(q.latest)}，距今超过 120 天。请先补查近期签约样本。</p>` : "";
+    const amount = q.saving == null ? "" : note(q.saving > 0 ? "从挂牌谈至意向价，需要少付 " + personalMoney(q.saving) + "，该金额尚未经卖方确认。" : q.saving === 0 ? "意向价与挂牌一致。" : "意向价超过挂牌 " + personalMoney(-q.saving) + "，请核对输入。");
+    const g = q.negotiation;
+    const negotiation = g && g.want > 0 ? `<div class="hc-bargain"><h4>${g.fromBid ? "意向价需要让多少？" : "降到同类中位单价要让多少？"}</h4>
+    <p>从挂牌价下调 <b>${num(g.want, 2)}%</b> 才能达到。可比成交中有 ${g.n} 笔记录了挂牌价，议价率中位数 ${num(g.median, 2)}%，有 ${g.reached} 笔让价达到这一幅度。</p>
+    ${note("这是同类样本的历史分布，不能当作卖方接受报价的概率。")}</div>` : "";
+    const sense = q.sensitivity ? note(`分别去掉单价最高、最低的各一笔后重算，中位单价依次是 ${yuan(q.sensitivity[0])} 和 ${yuan(q.sensitivity[1])} 元/㎡。主结果保留两笔。`) : "";
+    return card(`${title("同小区可比成交", q.n + " 笔")}<h4 class="hc-cohort">${scope}</h4>
+    ${note(`${esc(o.start)} 至 ${esc(o.end)} · 面积范围内 ${q.sizeN} 笔，含同室数 ${q.roomN} 笔${q.floor ? "，同楼层档 " + q.n + " 笔" : ""}。`)}
+    ${timing}${outcome}${offers}${amount}${negotiation}
+    ${q.samples.length ? `<h4>最近 ${q.samples.length} 笔可比成交</h4>${sampleTable(q.samples)}${sense}` : ""}
+    ${note("楼层只按原记录归档。楼栋、电梯、朝向和装修未匹配。历史区间不能证明今天的成交底价。")}`, "hc-answer");
+  }
+  function checklist(m, o, q) {
+    const x = m[9].typical, p = o.profile?.(), where = esc(o.name);
+    const scope = q ? rooms(q.rooms) + "、" + num(q.lo, 2) + "–" + num(q.hi, 2) + " ㎡" + (q.floor ? "、" + q.floor + "层档" : "") : x ? rooms(x.rooms) + "、" + num(x.lo, 2) + "–" + num(x.hi, 2) + " ㎡" : "面积相近、同户型";
+    const floor = q?.floor;
+    const action = floor === "顶" ? ["明确顶层", "请物业提供本栋屋面防水的维修、验收与保修记录，雨后复看外墙和顶棚。如果是复式，先核对上层是否计入证载面积。"] : floor === "低" || floor === "底" ? ["低楼层", "在早晚高峰实测沿街噪声和采光。向物业核对本单元排水维修单，查看墙根和柜后是否返潮。"] : floor === "高" ? ["高楼层", "到本单元确认电梯实际停靠层、末段楼梯与供水情况。核对总层数，确认是否真的顶层。"] : ["入户条件", "从门口走到目标入户层，记录电梯实际停靠、需步行的楼梯和临街噪声。楼栋和单元条件要分别核实。"];
+    const profile = p?.year && p.marketAligned !== false && /^\d{4}$/.test(String(p.year)) ? `档案竣工年份为 ${p.year} 年，先确认是否为同一期、同一栋。` : "";
+    const origin = `${esc(q?.start || o.start)} 至 ${esc(o.end)}，${where}${q ? "符合试算条件的有 " + q.n + " 笔" : "全小区有 " + m[0] + " 笔"}。`;
+    const budget = q?.offers.length ? "我想对照挂牌和实际签约的差别，能否同时标注首次挂牌、调价日期和最终签约价？" : "请标出每笔签约月份、楼层、朝向和电梯是否直达。";
+    const rows = [
+      ["先核签约材料", "请卖方出示登记用途、证载面积和附图，核实共有、抵押、租约与交房时间。面积或交付条件不一致，先暂停按当前报价比较。"],
+      action,
+      ["向物业核对", profile + "索取本栋管线、防水与电梯的维修或验收记录。若工程只覆盖其他楼栋，单独估算本户仍要承担的费用。"],
+      ["长期自住", "工作日早晚各走一遍通勤路线，在目标房间开窗和关窗各听一次。若对装修投入敏感，按当前实际条件重算总支出。"],
+      ["短期置换", m[9].terms?.days >= 3 ? `有周期的 ${m[9].terms.days} 笔已售记录中，${m[9].terms.slow} 笔超过 90 天。再看同户型在售多久、是否撤牌重挂，核对卖旧和买新的时间差。` : "现有记录不足以判断周转速度，补查同户型在售、撤牌重挂和实际签约时间。"]
+    ];
+    return card(title("发给经纪人的问题") + `<p>${origin}</p><div class="hc-message">我在看${where}，请帮我找${scope}的近期签约记录，优先同一栋。${budget}${floor === "顶" ? "请单列明确顶层的成交，不要混入仅标注高楼层的房源。" : ""}</div>
+    <button type="button" class="hc-copy" data-hc="copy">复制问题</button>`) + card(title("复看顺序", "以下事项待核实") + rows.map(([a, b], i) => `<div class="hc-step"><i>${i + 1}</i><div><h4>${a}</h4><p>${b}</p></div></div>`).join(""));
+  }
+  var pages = { overview: "成交分析", quote: "核对报价", visit: "复看清单" };
+  function mountCheck(body, r, o, views) {
+    const m = r.facts[0].m, d = m[9];
+    const records = o.rows.filter((t) => t.sale_date?.slice(0, 7) >= o.start && t.sale_date.slice(0, 7) <= o.end);
+    const complete = records.length === m[0];
+    const recent = (len) => o.rows.filter((t) => t.sale_date?.slice(0, 7) >= monthShift(o.end, 1 - len) && t.sale_date.slice(0, 7) <= o.end);
+    const seed = defaultInput(recent(o.period === 0 ? 6 : 12), o.period > 1 ? null : d.typical, o.room, o.size);
+    const status = r.status === "sparse" ? "样本不足，本期只展示成交与核查清单。" : r.status === "limit" ? "今日新报告额度已用完，以下为统计分析。" : "模型未返回可验证的结果，以下为统计分析。";
+    const a = r.status === "ready" && r.advice;
+    const lead = a ? `<div class="za-advice hc-ai">${views.point("AI 复核 · " + esc(a.focus), a.finding + (a.reading || ""), "✦")}
+    ${views.point(a.probe ? "反证 · " + esc(a.probe) : "还要核对什么", a.risk, "!")}
+    ${views.point("可以这样问经纪人", a.next, "?")}</div>` : `<p class="hc-warn za-fallback">${status}</p>`;
+    const tabs = Object.entries(pages).map(([key, name]) => `<button data-hc="${key}" aria-pressed="${key === "overview"}">${name}</button>`).join("");
+    const endMonth = o.end;
+    const boundary = dated(d.last) ? `<p class="hc-warn">本期最近成交在 ${esc(d.last)}，距今已超过 120 天。请先补查近期签约记录。</p>` : "";
+    const within = `<p>本期 ${m[0]} 笔，覆盖 ${m[1]} 个月，单价中位数 ${yuan(m[2])} 元/㎡。${m[3] != null ? "本期首尾各 " + (o.period === 4 ? 12 : 3) + " 个月比较为 " + change(m[3]) + "，时间窗口与上方同期比较不同。" : ""}</p>`;
+    body.innerHTML = `<div class="hc-tabs" role="group" aria-label="分析视图">${tabs}</div>
+    <div class="hc-page" data-hc-page="overview">
+    ${r.refresh_failed ? '<p class="hc-warn">更新未完成，保留上次报告。</p>' : ""}${boundary}
+    <div class="hc-layout">${movement(m, o.period)}${typical(m, m[10], o)}${contracts(m)}</div>
+    ${lead}
+    <details class="za-method"><summary>数据来源与计算口径</summary>
+      ${within}
+      <p>小区全户型，完整月截至 ${esc(endMonth)}。少于 3 笔不计算整体变化。近半年和近一年对照去年同期，长区间比较区间内月份对齐的最早和最近两个年度。不同分组的涨跌均按组等权。</p>
+      <p>常见房型按各室数的面积中位数上下 15% 筛选，取样本最多的一组。四室及以上合并。中间一半对应第 25 至 75 百分位。备选小区限同区同商圈，按同条件成交量排列，至少 3 笔，最多列 3 个。</p>
+      <p>同类匹配排除无室数、地下室、非住宅标记和单价与总价反算相差超过 2% 的记录，本期排除 ${d.excluded} 笔。议价率按挂牌价减成交价后除以挂牌价计算，负数表示溢价。</p>
+      <p>遵循小区购前核查流程。价格与样本均由程序计算，AI 根据匿名统计分档选择需要复核的差异和核查方式。分析历史成交，不预测未来售价。</p>
+    </details>
+    ${views.meta}</div>
+    <div class="hc-page" data-hc-page="quote" hidden>${complete ? quoteForm(o, d.typical, seed) : card("<h3>明细与汇总未对齐</h3><p>请重新进入小区详情后再核对报价。</p>")}</div>
+    <div class="hc-page" data-hc-page="visit" hidden></div>`;
+    const form = body.querySelector(".hc-form");
+    const result = body.querySelector(".hc-result");
+    const visit = body.querySelector("[data-hc-page=visit]");
+    let checked = null;
+    function calculate(explicit) {
+      const input = formInput(form);
+      const start2 = monthShift(o.end, 1 - input.window);
+      checked = evaluate(recent(input.window), input);
+      if (checked) checked.start = start2;
+      result.innerHTML = answer(checked, { ...o, start: start2 });
+      if (explicit) {
+        if (window.innerWidth <= 780) result.scrollIntoView?.({ block: "start" });
+        else body.scrollTop = 0;
+      }
+    }
+    if (form) {
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        calculate(true);
+      };
+      form.oninput = () => calculate(false);
+      form.onchange = () => calculate(false);
+      calculate(false);
+    }
+    body.onclick = async (event) => {
+      const btn = event.target.closest("[data-hc]");
+      if (!btn) return;
+      const key = btn.dataset.hc;
+      if (key === "copy") {
+        const msg = visit.querySelector(".hc-message");
+        try {
+          await navigator.clipboard.writeText(msg.textContent);
+          btn.textContent = "已复制";
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(msg);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+          btn.textContent = "已选中，请手动复制";
+        }
+        return;
+      }
+      if (!Object.hasOwn(pages, key)) return;
+      if (key === "visit") visit.innerHTML = checklist(m, o, checked);
+      for (const tab of body.querySelectorAll(".hc-tabs button")) tab.setAttribute("aria-pressed", String(tab.dataset.hc === key));
+      for (const page of body.querySelectorAll(".hc-page")) page.hidden = page.dataset.hcPage !== key;
+      body.scrollTop = 0;
+    };
+  }
+
   // static/explorer/insight.js
   var stars = `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M10 3C9 10 8 11 1 12c7 1 8 2 9 9 1-7 2-8 9-9-7-1-8-2-9-9ZM19 0c-.6 3.7-1.3 4.4-5 5 3.7.6 4.4 1.3 5 5 .6-3.7 1.3-4.4 5-5-3.7-.6-4.4-1.3-5-5Zm0 15c-.4 2.9-1 3.5-4 4 3 .5 3.6 1.1 4 4 .4-2.9 1-3.5 4-4-3-.5-3.6-1.1-4-4Z"/></svg>`;
   var insightButton = (compare = false) => `<button class="z-ai-open" aria-haspopup="dialog" data-action="insight">${stars}AI ${compare ? "对比" : "分析"}</button>`;
   var value = (n, suffix = "", places = 0) => Number.isFinite(n) ? (0, import_market.fmt)(n, places) + suffix : "—";
-  var change = (n) => n == null ? "—" : (n > 0 ? "+" : "") + value(n, "%", 1);
-  var metric = (title, s) => `<span>${title}<b>${s}</b></span>`;
+  var change2 = (n) => n == null ? "—" : (n > 0 ? "+" : "") + value(n, "%", 1);
+  var metric = (title2, s) => `<span>${title2}<b>${s}</b></span>`;
   var flag = (t, i) => `<span class="za-tag">${t[i]}</span>`;
-  var colored = (title, text, icon) => `<div class="za-point"><i aria-hidden="true">${icon}</i><div><h3>${title}</h3><p>${esc(text)}</p></div></div>`;
+  var colored = (title2, text, icon) => `<div class="za-point"><i aria-hidden="true">${icon}</i><div><h3>${title2}</h3><p>${esc(text)}</p></div></div>`;
   function evidence(facts, names, focus2) {
     const multi = facts.length > 1;
-    return facts.map(({ id, m: [n, observed, unit, delta2, gap, days, , peer, match] }, i) => {
+    return facts.map(({ id, m: [n, observed, unit, delta2, gap, days, , peer, match, checks] }, i) => {
+      const same = checks?.trend?.match;
+      const coverage = multi && checks?.trend ? `<p class="za-peer">${same ? "同室数、同面积段的 " + same.groups + " 组涨跌中位数 " + change2(same.change) + "，本期纳入 " + same.after + " 笔。" + (same.groups === 1 ? "仅一组可比，代表性有限。" : "") : "两期没有足够的同室数、同面积段成交，暂不判断同类涨跌。"}</p>` : "";
       const other = match && peer != null && focus2 !== "同类参照" ? `<p class="za-peer">同商圈${match[0] === 4 ? "四室及以上" : match[0] + " 室"}、相近面积的成交中，本小区单价中位数${Math.abs(peer) < 0.1 ? "与周边持平" : (peer > 0 ? "高于" : "低于") + "参照组 " + value(Math.abs(peer), "%", 1)}。本小区 ${match[1]} 笔，另有 ${match[3]} 个小区共 ${match[2]} 笔。</p>` : "";
       return `<div class="za-subject">${multi ? `<h3>${flag("甲乙丙", i)}${esc(names.get(id))}</h3>` : ""}
-      <div class="za-values">${metric("成交样本", value(n, " 笔"))}${metric("单价中位数", value(unit, " 元/㎡"))}${metric("首尾变化", change(delta2))}</div>
-      ${multi ? "" : `<div class="za-values za-more">${metric("有成交月份", value(observed, " 个月"))}${metric("议价率中位数", value(gap, "%", 1))}${metric("周期中位数", value(days, " 天", 1))}</div>${other}`}
+      <div class="za-values">${metric("成交样本", value(n, " 笔"))}${metric("单价中位数", value(unit, " 元/㎡"))}${metric("首尾变化", change2(delta2))}</div>
+      ${multi ? coverage : `<div class="za-values za-more">${metric("有成交月份", value(observed, " 个月"))}${metric("议价率中位数", value(gap, "%", 1))}${metric("周期中位数", value(days, " 天", 1))}</div>${other}`}
     </div>`;
     }).join("");
   }
@@ -1150,35 +1499,42 @@
       limit: ["今日新报告额度已用完", "已生成的报告仍可查看。下面保留统计结果，未消耗会员查看次数。"],
       unavailable: ["正在展示统计解读", "本次没有获得可核实的模型回复。可以先查看下方数据，稍后再试。"]
     };
-    const [title, text] = messages[status] || messages.unavailable;
-    return `<div class="za-fallback"><h3>${title}</h3><p>${text}</p></div>`;
+    const [title2, text] = messages[status] || messages.unavailable;
+    return `<div class="za-fallback"><h3>${title2}</h3><p>${text}</p></div>`;
   }
-  function report(r, o) {
+  function report(r, o, body) {
     const ready = r.status === "ready" && r.advice;
     const date = ready ? new Date(r.created).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" }) : "";
+    const meta = `<div class="za-meta"><span>${ready ? `AI 复核 · ${esc(r.model)}<br>${date}${r.cached ? " · 已保存的报告" : ""}` : "统计解读 · 未使用模型结论"}</span>
+    ${r.admin && r.status !== "sparse" && r.status !== "limit" ? '<button data-ai="refresh">重新生成</button>' : ""}</div>`;
+    if (o.names.size === 1 && r.facts[0].m?.[9]?.trend && Array.isArray(o.rows)) {
+      body.closest("dialog").classList.add("hc-dialog");
+      mountCheck(body, r, { ...o, name: [...o.names.values()][0] }, { meta, point: colored });
+      return;
+    }
     const view = ready ? `<div class="za-advice">
      ${colored("重点核查 · " + esc(r.advice.focus), r.advice.finding, "↗")}
      ${colored("可能的误判", r.advice.risk, "!")}
      ${colored("下一步核实", r.advice.next, "✓")}
    </div>` : fallback(r.status, o.period);
     const proof = `<div class="za-evidence">${evidence(r.facts, o.names, ready ? r.advice.focus : null)}</div>`;
-    return `${r.refresh_failed ? '<p class="za-fallback">本次更新未完成，保留上次报告。</p>' : ""}
+    body.innerHTML = `${r.refresh_failed ? '<p class="za-fallback">本次更新未完成，保留上次报告。</p>' : ""}
     ${ready ? proof + view : view + proof}
     <details class="za-method"><summary>统计口径与样本范围</summary>
       <p>按${o.district ? "各区" : "各小区"}全部户型、面积的成交计算，未满月的数据不参与。单价取逐套中位数，首尾变化比较期初与期末各 ${o.period === 4 ? 12 : 3} 个月，任一端不足 3 笔不计算。议价率为挂牌价减成交价后除以挂牌价，负数表示溢价。缺失或有效样本不足时显示「—」。</p>
-      ${r.facts.some((x) => x.m[8]) ? "<p>参照组取同一商圈、主力居室相同、面积在本小区中位数上下 15% 内的成交。本小区至少 5 笔，参照组至少 3 个其他小区、10 笔。</p>" : ""}
+      ${o.names.size > 1 && r.facts.some((x) => x.m[9]?.trend) ? "<p>同类涨跌按各小区分别匹配。近半年或一年对比上一年同期，长区间对比区间内首尾月份对齐的年度。每个室数与 10 ㎡ 面积档两期各至少 2 笔，再对各组涨跌取中位数。小区之间的房屋条件仍可能不同。</p>" : ""}
+      ${o.names.size === 1 && r.facts.some((x) => x.m[8]) ? "<p>参照组取同一商圈、主力居室相同、面积在本小区中位数上下 15% 内的成交。本小区至少 5 笔，参照组至少 3 个其他小区、10 笔。</p>" : ""}
     </details>
-    <div class="za-meta"><span>${ready ? `AI 生成 · ${esc(r.model)}<br>${date}${r.cached ? " · 已保存的报告" : ""}` : "统计解读 · 未使用模型结论"}</span>
-    ${r.admin && r.status !== "sparse" && r.status !== "limit" ? '<button data-ai="refresh">重新生成</button>' : ""}</div>`;
+    ${meta}`;
   }
   function preview(o) {
     return `<div class="za-preview">
     <div class="za-badge">会员报告预览</div>
     <h3>${o.names.size > 1 ? "把几个选择放在同一时间段里看" : "哪些成交能作为价格参照？"}</h3>
     <p>${esc(o.preview)}</p>
-    ${colored("成交与议价", "对照单价、挂牌让价幅度和成交周期，找出值得核实的变化。", "↗")}
-    ${colored("样本与风险", "检查成交月份是否集中，面积与户型的变化会不会影响判断。", "!")}
-    ${colored("看房核查清单", "根据这组样本，列出下一步需要核对的记录。", "✓")}
+    ${o.names.size > 1 ? colored("成交与议价", "比较各组的价格、成交周期和样本范围。", "↗") : colored("同类房价怎么变", "按室数和每 10 ㎡ 分组，再分楼层，看看同类成交和全小区涨跌是否一致。", "↗")}
+    ${o.names.size > 1 ? colored("可比性", "核查整组价差是否可能来自房型构成。", "!") : colored("换个小区能省多少", "在同一商圈对齐室数和面积，比较总价、单价和实际买到的面积。", "!")}
+    ${o.names.size > 1 ? colored("下一步核实", "根据差异列出需要补充的材料。", "✓") : colored("核对具体房源", "输入面积、楼层与报价，查相似成交和议价差额，生成可以直接发给经纪人的问题。", "✓")}
     <div class="za-buttons"><button data-ai="login">${o.signed ? "兑换会员码" : "登录 / 兑换会员码"}</button><button data-ai="buy">购买会员</button></div>
     <p class="za-fine">AI 分析包含在会员权益内，不额外扣次。仅分析当前可查看的数据。</p></div>`;
   }
@@ -1203,7 +1559,7 @@
       <button type="button" data-ai="close" aria-label="关闭分析" autofocus>×</button>
       <h2 id="zaHeading">${esc(name)}</h2>
       <p>${o.scope === "bj-current" ? "北京最新成交" : o.scope === "bj-history" ? "北京免费历史" : "上海历史样本"} · ${periods[o.period]} · ${esc(o.start)} 至 ${esc(o.end)}</p>
-      <small>全部户型与面积 · 仅统计完整月 · 不额外扣次</small></div>
+      <small>${multi ? "全部户型与面积" : "小区概况含全部户型"} · 仅统计完整月 · 不额外扣次</small></div>
       <div class="za-body" aria-live="polite"></div></div>`;
       document.getElementById("zhFoot").before(el);
       const body = el.querySelector(".za-body");
@@ -1213,8 +1569,10 @@
         const current = () => dialog === el && !controller.signal.aborted;
         const request = { scope: o.scope, period: o.period, ids: [...o.names.keys()], refresh, receipt: o.receipt || null };
         body.innerHTML = `<div class="za-pending" role="status"><div class="za-spin">${stars}</div>
-         <h3>${refresh ? "正在更新报告" : "正在分析成交样本"}</h3><p>核对样本覆盖、价格变化和可比性</p><i></i><i></i><i></i></div>`;
+         <h3>${refresh ? "正在更新报告" : "正在分析成交样本"}</h3><p>正在核对成交时段、同类房型与价差</p><i></i><i></i><i></i></div>`;
         el.scrollTop = 0;
+        body.scrollTop = 0;
+        body.onclick = null;
         try {
           for (let i = 0; i < 15; i++) {
             if (!current()) return;
@@ -1226,7 +1584,7 @@
               continue;
             }
             if (r.scope !== o.scope || r.period !== o.period || r.facts?.length !== o.names.size || !r.facts.every((x) => o.names.has(x.id))) throw Error("report_unavailable");
-            body.innerHTML = report(r, o);
+            report(r, o, body);
             return;
           }
           throw Error("busy");
@@ -1348,7 +1706,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     dialog.remove();
     if (active === dialog) active = null;
   }
-  function panel(title, hint, list = false) {
+  function panel(title2, hint, list = false) {
     if (active) dismiss(active);
     if (!document.getElementById("zhb-styles")) {
       const style = document.createElement("style");
@@ -1359,17 +1717,17 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     const dialog = document.createElement("dialog");
     dialog.className = list ? "zhb zhb-list" : "zhb";
     dialog.setAttribute("aria-labelledby", "zhb-title");
-    dialog.innerHTML = `<div class="zhb-bar"><div><h2 id="zhb-title">${title}</h2><small>${hint}</small></div>
+    dialog.innerHTML = `<div class="zhb-bar"><div><h2 id="zhb-title">${title2}</h2><small>${hint}</small></div>
     <button class="zhb-close" aria-label="关闭">×</button></div>
     <div class="zhb-body"></div><div class="zhb-actions"><small role="status"></small></div>`;
     dialog.querySelector(".zhb-close").onclick = () => dismiss(dialog);
     dialog.onclose = () => dismiss(dialog);
     document.body.append(dialog);
     active = dialog;
-    const note = dialog.querySelector("[role=status]");
+    const note2 = dialog.querySelector("[role=status]");
     const status = (text, kind = "") => {
-      note.textContent = text;
-      note.dataset.kind = kind;
+      note2.textContent = text;
+      note2.dataset.kind = kind;
     };
     return { dialog, body: dialog.querySelector(".zhb-body"), actions: dialog.querySelector(".zhb-actions"), status };
   }
@@ -1497,14 +1855,14 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       status(`仅本机保存 · ${plans.length} / 20`);
       if (!plans.length) body.innerHTML = '<p class="zhb-empty">还没有保存的预算方案</p>';
       for (const { id, form } of plans) {
-        const card = document.createElement("div");
-        card.className = "zhb-card";
+        const card2 = document.createElement("div");
+        card2.className = "zhb-card";
         const text = document.createElement("div");
-        const title = document.createElement("b");
-        title.textContent = `${fmt2(Number(form.price), 4)} 万 · 首月 ${fmt2((0, import_plan.calc)(form).first)} 元`;
+        const title2 = document.createElement("b");
+        title2.textContent = `${fmt2(Number(form.price), 4)} 万 · 首月 ${fmt2((0, import_plan.calc)(form).first)} 元`;
         const subtitle = document.createElement("small");
         subtitle.textContent = `${modes[form.mode]} · ${form.years} 年 · 年利率 ${form.rate}%`;
-        text.append(title, subtitle);
+        text.append(title2, subtitle);
         const controls = document.createElement("div");
         controls.className = "zhb-row";
         button(controls, "打开", "", () => editor(form, false, id));
@@ -1523,8 +1881,8 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
         remove.onblur = () => {
           remove.textContent = "删除";
         };
-        card.append(text, controls);
-        body.append(card);
+        card2.append(text, controls);
+        body.append(card2);
       }
     } catch {
       body.textContent = "读取方案失败，请检查浏览器的本地存储。";
@@ -1597,12 +1955,12 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     const homeID = (r) => data?.homes?.find((h) => h[1] === r.district && h[2] === r.business_area && h[3] === r.community)?.[0];
     const cityLabel = (d) => d === "浦东" ? "浦东新区" : d === "全市" ? d : d + "区";
     const identifier = () => user.email || "";
-    const nav = (title2, idx) => `<button class="z-link" data-tab="${idx}">${esc(title2)} 〉</button>`;
+    const nav = (title3, idx) => `<button class="z-link" data-tab="${idx}">${esc(title3)} 〉</button>`;
     const budgetLink = `<button class="z-link" data-action="loan"><img src="${Calculator_on_default}" alt="">算月供</button>`;
     const districtOptions = (list2, selected) => list2.map((x) => `<option value="${esc(x)}" ${selected === x ? "selected" : ""}>${esc(x || "全部行政区")}</option>`).join("");
     const citySwitch = () => `<label class="z-place"><select aria-label="切换城市" data-change="city">${Object.entries(places).map(([k, v]) => `<option value="${k}" ${k === city ? "selected" : ""}>${v}</option>`).join("")}</select></label>`;
     const directoryLink = '<button class="z-link" data-action="directory">全国查小区 〉</button>';
-    const title = (name, right = "", hint = "") => `<div class="z-line z-title"><div><h1>${esc(name)}</h1>${hint ? `<p>${esc(hint)}</p>` : ""}</div><div class="z-actions">${right}</div></div>`;
+    const title2 = (name, right = "", hint = "") => `<div class="z-line z-title"><div><h1>${esc(name)}</h1>${hint ? `<p>${esc(hint)}</p>` : ""}</div><div class="z-actions">${right}</div></div>`;
     const blank = (msg) => `<div class="z-card z-empty">${esc(msg)}</div>`;
     const locked = () => `<div class="z-card z-empty">邮箱登录后可免费查询，不扣次数。<button class="z-primary" data-action="login">登录查看</button></div>`;
     const report2 = () => '<button class="z-link" data-action="market">地图与市场报告 〉</button>';
@@ -1693,7 +2051,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       teardown();
       const tick = revision;
       if (tab === 0 || tab === 1 && sub === "macro") {
-        page.innerHTML = tab === 0 ? title("全国宏观", nav(place() + "行情", 1), "帮助大家消除买房信息差") : cityTabs();
+        page.innerHTML = tab === 0 ? title2("全国宏观", nav(place() + "行情", 1), "帮助大家消除买房信息差") : cityTabs();
         if (!unmetered(user)) page.insertAdjacentHTML("beforeend", membership(user, "national"));
         page.insertAdjacentHTML("beforeend", '<div id="zMacro"></div>');
         dispose = window.ZhMacro.mount($("zMacro"), tab === 0 ? "national" : "beijing");
@@ -1735,7 +2093,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       }
     }
     const cityTabs = () => `<div class="z-line z-city-head"><div class="z-seg z-toggle"><button data-tab="1" aria-pressed="${!sub}">全市行情</button>${city === "bj" ? `<button data-action="macro" aria-pressed="${sub === "macro"}">城市宏观</button><button data-action="market" aria-pressed="${sub === "market"}">市场分析</button>` : ""}</div>${city === "bj" ? '<small id="zStatus"></small>' : ""}</div>`;
-    const note = () => city === "bj" ? membership(user, tab === 1 ? "city" : "homes") : `<div class="z-notice">上海历史样本 · 截至 ${data.last}，8 月只含 2 天</div>`;
+    const note2 = () => city === "bj" ? membership(user, tab === 1 ? "city" : "homes") : `<div class="z-notice">上海历史样本 · 截至 ${data.last}，8 月只含 2 天</div>`;
     const periodBar = () => seg(periods, period);
     const plus = (id, type = 0) => `<button class="z-plus" aria-pressed="${chosen(type).includes(id)}" data-add="${esc(id)}" data-kind="${type}" aria-label="${chosen(type).includes(id) ? "移出" : "加入"}对比 ${esc(type ? id : lookup(id)?.[3])}">${chosen(type).includes(id) ? "✓" : "+"}</button>`;
     function cityPage() {
@@ -1746,7 +2104,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
         const x = data.regions[a].periods[period][regionSort], y = data.regions[b].periods[period][regionSort];
         return x == null ? 1 : y == null ? -1 : regionReverse ? x - y : y - x;
       });
-      page.innerHTML = cityTabs() + title(d + "二手房", directoryLink + budgetLink, data.latest ? "" : "免费至 " + data.last) + note() + `<div class="z-grid"><div>${periodBar()}<div class="z-change z-line"><b>单价涨跌幅</b><span>${start2} 至 ${end}</span><b>${pct(growth)}</b></div><div id="zPlot"></div>
+      page.innerHTML = cityTabs() + title2(d + "二手房", directoryLink + budgetLink, data.latest ? "" : "免费至 " + data.last) + note2() + `<div class="z-grid"><div>${periodBar()}<div class="z-change z-line"><b>单价涨跌幅</b><span>${start2} 至 ${end}</span><b>${pct(growth)}</b></div><div id="zPlot"></div>
      <div class="z-card z-facts"><div>区间成交笔数<b>${(0, import_market.fmt)(n)} 笔</b></div><div>成交均价<b>${(0, import_market.fmt)(avg)} 元/㎡</b></div><div>${district === "全市" ? '<button class="z-link" data-tab="2">查小区 〉</button>' : '<button class="z-link" data-region="全市">返回全市 〉</button>'}</div></div>
      <p class="z-hint">区间统计按完整月计算。涨跌幅比较首尾各 ${period === 4 ? 12 : 3} 个月单价中位数，每端至少 3 笔。月度价格不足 3 笔留空。</p>
      ${city === "bj" ? `<div class="z-card z-line"><div><b>最新市场报告</b><p class="z-hint">样本至 2026-11-09 · 11 月仅含月初</p></div>${report2()}</div>` : ""}</div>
@@ -1759,9 +2117,9 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
      </div></div>`;
       plot($("zPlot"), [region], start2, data.latest ? data.last.slice(0, 7) : end, { partial: data.latest });
     }
-    function homeRow(h, index2 = "", val = "", change2 = "", compact = false) {
+    function homeRow(h, index2 = "", val = "", change3 = "", compact = false) {
       const [id, d, b, c] = h;
-      return `<div class="z-row z-house ${compact ? "z-compact" : ""}">${compact ? "" : `<span class="z-num">${index2}</span>`}<button data-home="${id}"><b>${esc(c)}</b><small>${esc(cityLabel(d))} · ${esc(b)}</small></button><strong>${val}</strong>${compact ? "" : `<span>${change2}</span>`}${plus(id)}</div>`;
+      return `<div class="z-row z-house ${compact ? "z-compact" : ""}">${compact ? "" : `<span class="z-num">${index2}</span>`}<button data-home="${id}"><b>${esc(c)}</b><small>${esc(cityLabel(d))} · ${esc(b)}</small></button><strong>${val}</strong>${compact ? "" : `<span>${change3}</span>`}${plus(id)}</div>`;
     }
     function browse() {
       page.innerHTML = `<div class="z-cover ${city}"><div>${citySwitch()}<b>二手房成交</b></div>${directoryLink}</div>
@@ -1772,7 +2130,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
      ${mode ? `<select aria-label="排序" data-change="sort">${["近1年成交最多", "历史成交最多", "小区名称"].map((name, i) => `<option value="${i}" ${i === sort ? "selected" : ""}>${name}</option>`).join("")}</select>` : `<select aria-label="时间范围" data-change="period">${periods.map((p, i) => `<option value="${i}" ${i === period ? "selected" : ""}>${p}</option>`).join("")}</select><select aria-label="排行数" data-change="top">${[20, 30].map((x) => `<option value="${x}" ${top === x ? "selected" : ""}>Top ${x}</option>`).join("")}</select>`}
     </div>
     ${!mode && board ? seg([[], ["涨幅榜", "跌幅榜"], ["成交单价", "成交总价"], ["溢价榜", "议价榜"]][board], side, "side") : ""}
-    ${note()}
+    ${note2()}
     ${city === "bj" && !data.latest ? '<p class="z-hint">当前展示免费历史，截至 2026-01-01</p>' : ""}
     ${mode ? '<p class="z-hint">可搜索小区、区域、商圈、全拼或首字母。</p>' : `<details class="z-hint"><summary>${data.windows[period].slice(0, 2).join(" 至 ")}　统计口径</summary>按完整月排名，涨跌比较首尾各 ${period === 4 ? 12 : 3} 个月单价中位数。价格和涨跌两端至少 3 笔，溢价及议价按成交与挂牌之差占挂牌价比例的绝对值分方向统计，取至少 3 笔的中位数。</details>`}
     <div class="z-desk-actions">${nav("查看对比", 3)}${budgetLink}</div></div><div id="zResults" class="z-card"></div></div>`;
@@ -1853,7 +2211,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     async function comparePage() {
       const group = chosen();
       const options2 = compareMode ? heads().map((d) => [d, cityLabel(d)]) : data.homes.map((h) => [h[0], h[3] + " · " + h[1] + " " + h[2]]);
-      page.innerHTML = title("同口径对比", budgetLink + (group.length >= 2 ? insightButton(true) : "")) + seg(["小区对比", "行政区对比"], compareMode, "compare", "z-toggle") + `<div class="z-choices">${group.map((id) => `<button data-add="${esc(id)}" data-kind="${compareMode}">${esc(compareMode ? cityLabel(id) : lookup(id)?.[3])}　×</button>`).join("")}
+      page.innerHTML = title2("同口径对比", budgetLink + (group.length >= 2 ? insightButton(true) : "")) + seg(["小区对比", "行政区对比"], compareMode, "compare", "z-toggle") + `<div class="z-choices">${group.map((id) => `<button data-add="${esc(id)}" data-kind="${compareMode}">${esc(compareMode ? cityLabel(id) : lookup(id)?.[3])}　×</button>`).join("")}
     ${group.length < 3 ? `<button class="z-add" data-action="choose">＋ 选${compareMode ? "行政区" : "小区"}</button>` : ""}</div><div id="zChoose" class="z-card" hidden></div>
     <div id="zCompare"></div>`;
       const chooser = $("zChoose");
@@ -1913,7 +2271,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     }
     async function directory() {
       const req = revision;
-      page.innerHTML = title("全国查小区", nav("回到小区", 2), "按所在城市查询住宅档案");
+      page.innerHTML = title2("全国查小区", nav("回到小区", 2), "按所在城市查询住宅档案");
       if (!signed()) {
         page.insertAdjacentHTML("beforeend", locked());
         return;
@@ -1950,7 +2308,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     }
     function mine() {
       const ids = personal ? favorites() : recent();
-      page.innerHTML = title("我的", budgetLink) + `<div class="z-grid"><div>
+      page.innerHTML = title2("我的", budgetLink) + `<div class="z-grid"><div>
     <div class="z-plot z-member"><div class="z-line"><b id="zTier"></b><button data-action="login">${user.is_admin ? "账号详情" : signed() ? "兑换会员码" : "邮箱登录"} 〉</button></div>
     <p id="zQuota"></p><p id="zEmail"></p><div class="z-line"><button data-action="contact">${user.is_admin ? "联系我" : "联系我 · 购买会员"}</button>${signed() ? '<button data-action="logout">退出登录</button>' : ""}</div></div>
     <div class="z-card z-menu"><button data-action="plans">预算方案 〉</button><button data-action="directory">全国查小区 〉</button><button data-action="guide">使用指南 〉</button><button data-action="contact">联系与反馈 〉</button>
@@ -2049,7 +2407,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       window.scrollTo(0, 0);
       const tick = revision;
       if (!signed()) {
-        page.innerHTML = title(h[3], nav("返回小区", 2), h[1] + " · " + h[2]) + locked();
+        page.innerHTML = title2(h[3], nav("返回小区", 2), h[1] + " · " + h[2]) + locked();
         return;
       }
       page.innerHTML = blank("正在读取上海历史…");
@@ -2083,7 +2441,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       const layouts = [...new Set(sales.map((r) => r.layout))].filter(Boolean).sort();
       $("communityDetail").dataset.city = city;
       detail.innerHTML = `<div class="z-line z-crumb"><button data-action="back">‹ 返回</button><span>${esc(place())} 〉 ${esc(district2)} 〉 ${esc(business_area)}</span><button data-action="records">逐套成交 ↓</button></div>
-    ${title(community, id ? `<button class="z-link" data-action="favorite">${favorites().includes(id) ? "♥ 已收藏" : "♡ 收藏"}</button>${plus(id)}` : "")}
+    ${title2(community, id ? `<button class="z-link" data-action="favorite">${favorites().includes(id) ? "♥ 已收藏" : "♡ 收藏"}</button>${plus(id)}` : "")}
     <div class="z-line z-meta"><div id="zProfile">${profileBox()}</div><div class="z-actions">${budgetLink}${id && sales.length ? insightButton() : ""}</div></div>
     ${city === "bj" && !paid ? full() && /暂未收录新数据/.test(warning) ? "" : membership(user, "detail") : `<p class="z-hint z-current">${paid ? "最新成交" : "上海历史"} · 数据截至 ${latest}，末月不完整</p>`}
     ${city === "bj" && !paid ? '<p class="z-hint">免费成交截至 2026-01-01</p>' : ""}
@@ -2213,11 +2571,27 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       else {
         const samples = sales.filter((t) => t.sale_date.slice(0, 7) >= start2 && t.sale_date.slice(0, 7) <= end);
         const months = new Set(samples.map((r) => r.sale_date.slice(0, 7))).size;
-        preview2 = `在当前可见区间，${(0, import_market.fmt)(samples.length)} 笔成交分布在 ${months} 个月。` + (samples.length < 6 || months < 3 ? "本期样本不足，可切换到更长区间。" : "开通会员可查看下面三项分析。");
+        preview2 = `在当前可见区间，${(0, import_market.fmt)(samples.length)} 笔成交分布在 ${months} 个月。` + (samples.length < 6 || months < 3 ? "本期样本有限，可先核对具体房源。" : "开通会员可核对具体房源的报价。");
       }
       const member = user.is_admin === true || user.tier === "paid" && Date.parse(user.expires_at) > Date.now();
       const receipt = current && !multi && !unmetered(user) && typeof communityReceipt === "string" ? communityReceipt : null;
-      insights.open({ names, preview: preview2, period, start: start2, end, scope: scope2, receipt, member, district: region, signed: signed() });
+      insights.open({
+        names,
+        preview: preview2,
+        period,
+        start: start2,
+        end,
+        scope: scope2,
+        receipt,
+        member,
+        district: region,
+        signed: signed(),
+        rows: multi ? null : sales,
+        room,
+        size,
+        label: (id) => lookup(id)?.[3],
+        profile: () => profile
+      });
     }
     function back() {
       go(prior === 2 ? 2 : prior, "", true);
