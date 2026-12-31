@@ -31,3 +31,8 @@ data/community_locations.local.json
 /scripts/build_haidian_resilience_xhs.py
 /scripts/build_housing_observation_02.py
 /scripts/build_stabilization_xhs.py
+/.wrangler/
+/.dev.vars*
+/cloudflare/*/.wrangler/
+/cloudflare/*/.dev.vars*
+/cloudflare/*/.env*

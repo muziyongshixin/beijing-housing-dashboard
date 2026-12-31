@@ -336,8 +336,8 @@
   var require_changes = __commonJS({
     "static/macro/miniapp/changes.js"(exports, module) {
       var isPartial = (g, i) => g.partial && i === g.labels.length - 1 || g.firstPartial && i === 0;
-      function signed(value, suffix) {
-        const n = Number(value.toFixed(2));
+      function signed(value2, suffix) {
+        const n = Number(value2.toFixed(2));
         return (n > 0 ? "+" : "") + n + suffix;
       }
       function diff(now, then, unit) {
@@ -569,15 +569,15 @@
           source
         };
       }
-      function country(metric) {
-        const cumulative = metric === 1, yoy = metric === 2;
+      function country(metric2) {
+        const cumulative = metric2 === 1, yoy = metric2 === 2;
         const source = national.map((r, i) => {
           const prev = national[i - 1];
           return Object.assign({}, r, {
             new: prev ? r.newArea - prev.newArea : null,
             used: prev && prev.usedArea != null && r.usedArea != null ? r.usedArea - prev.usedArea : null
           });
-        }).slice(metric === 0 ? 1 : 0);
+        }).slice(metric2 === 0 ? 1 : 0);
         const series = ["new", "used"].map((field, i) => ({
           name: i ? "二手房网签" : "新建商品房销售",
           official: cumulative ? source.map((r) => r[field + "YoY"]) : null,
@@ -590,7 +590,7 @@
           yoy ? "%" : "万㎡",
           !yoy,
           yoy ? 1 : 0,
-          metric === 0 ? "相邻累计差 · 二手房从 9 月起" : "二手房从 1–8 月累计值起",
+          metric2 === 0 ? "相邻累计差 · 二手房从 9 月起" : "二手房从 1–8 月累计值起",
           "国家统计局 · 新建商品房含非住宅，二手房按网签面积统计。单月为相邻累计值之差，可能包含修订。单月同比按两年发布面积复算，累计同比取官方可比口径。累计环比比较相邻两次累计值。缺少相邻期时保留空白。",
           source.map((r) => r.source)
         );
@@ -601,7 +601,7 @@
         ]);
         return g;
       }
-      function loans(metric, months = 12) {
+      function loans(metric2, months = 12) {
         const current = finance.slice(-months);
         const field = (r, i) => i === 6 ? +(r[4] - r[5]).toFixed(3) : i >= 4 ? r[i] : r[i] / 1e4;
         const prev = finance.slice(-months - 12, -months);
@@ -617,7 +617,7 @@
             [5, "M1 同比"]
           ],
           [[6, "M2 同比 − M1 同比"]]
-        ][metric];
+        ][metric2];
         return point(
           current.map((r) => r[0]),
           fields2.map(([i, name]) => ({
@@ -627,9 +627,9 @@
             data: current.map((r) => field(r, i)),
             prior: prev.map((r) => field(r, i))
           })),
-          ["万亿元", "万亿元", "%", "个百分点"][metric],
+          ["万亿元", "万亿元", "%", "个百分点"][metric2],
           false,
-          metric < 2 ? 2 : 3,
+          metric2 < 2 ? 2 : 3,
           row(current[0]) + "–" + row(current[current.length - 1]),
           "按人民银行月末余额复算增速，可能与官方可比同比不同。2025 年起 M1 扩大口径，修订当月不算余额环比，2025 年同比使用回溯基数。剪刀差为 M2 同比减 M1 同比。"
         );
@@ -688,8 +688,8 @@
   var require_mortgage = __commonJS({
     "static/explorer/mortgage.js"(exports, module) {
       "use strict";
-      function isNumber(value) {
-        return typeof value === "number" && isFinite(value);
+      function isNumber(value2) {
+        return typeof value2 === "number" && isFinite(value2);
       }
       function monthlyPayment(loan, monthlyRate, months, mode) {
         if (mode === "principal") {
@@ -766,7 +766,7 @@
         ["appreciate", "房价年变化", "%", 0, -50, 50],
         ["raise", "租金年变化", "%", 0, -50, 50],
         ["saleFee", "卖出费用率", "%", 2, 0, 100]
-      ].map(([key, label, unit, value, min, max]) => ({ key, label, unit, value, min, max }));
+      ].map(([key, label, unit, value2, min, max]) => ({ key, label, unit, value: value2, min, max }));
       function calc2(form) {
         const x = { mode: form.mode };
         for (const f of fields2) {
@@ -916,13 +916,13 @@
   var import_market = __toESM(require_market());
 
   // static/detail-math.mjs
-  function quantile(values, metric = "median") {
+  function quantile(values, metric2 = "median") {
     const a = values.filter(Number.isFinite).sort((a2, b) => a2 - b);
     if (!a.length) return null;
-    if (metric === "mean") return a.reduce((x, y) => x + y, 0) / a.length;
-    if (metric === "min") return a[0];
-    if (metric === "max") return a.at(-1);
-    const i = (a.length - 1) * (metric === "p30" ? 0.3 : metric === "p60" ? 0.6 : 0.5), lo = Math.floor(i), hi = Math.ceil(i);
+    if (metric2 === "mean") return a.reduce((x, y) => x + y, 0) / a.length;
+    if (metric2 === "min") return a[0];
+    if (metric2 === "max") return a.at(-1);
+    const i = (a.length - 1) * (metric2 === "p30" ? 0.3 : metric2 === "p60" ? 0.6 : 0.5), lo = Math.floor(i), hi = Math.ceil(i);
     return a[lo] + (a[hi] - a[lo]) * (i - lo);
   }
   function monthShift(month, n) {
@@ -958,7 +958,7 @@
     const colors = ["#69e6c4", "#ffc181", "#c5afff"];
     const months = [];
     for (let m = start2; m <= end; m = monthShift(m, 1)) months.push(m);
-    let metric = 0, index2 = months.length - 1 - (partial ? 1 : 0), graph;
+    let metric2 = 0, index2 = months.length - 1 - (partial ? 1 : 0), graph;
     const draw = () => {
       const canvas = host.querySelector("canvas");
       if (canvas?.clientWidth) (0, import_chart.paint)(canvas, canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio, graph, index2);
@@ -974,24 +974,24 @@
       draw();
     }
     function update() {
-      const keys = compare ? [metric] : axes[metric], key = keys[0], series = [];
+      const keys = compare ? [metric2] : axes[metric2], key = keys[0], series = [];
       items.forEach((item) => keys.forEach((k) => {
-        const value = (m) => item.months[m]?.[k] ?? null;
-        series.push({ name: compare ? item.name : labels[k], color: colors[series.length], data: months.map(value), prior: Array.from({ length: 12 }, (_, i) => value(monthShift(start2, i - 12))) });
+        const value2 = (m) => item.months[m]?.[k] ?? null;
+        series.push({ name: compare ? item.name : labels[k], color: colors[series.length], data: months.map(value2), prior: Array.from({ length: 12 }, (_, i) => value2(monthShift(start2, i - 12))) });
       }));
       graph = { labels: months, unit: units[key], bar: key === 7, series, digits: digits[key], partial, missingVolume: true };
       host.innerHTML = `<div class="z-plot">
      <div class="z-line"><div class="z-stamp"><button data-prev aria-label="上一个月">‹</button><b data-at></b><button data-next aria-label="下一个月">›</button></div>
         <span>${key === 7 ? "按月统计" : "月度中位数"} · ${units[key]}</span></div>
      <div class="z-values" style="--series:${series.length}"></div>
-     <canvas tabindex="0" aria-label="${esc(names[metric])}历史趋势，用左右键选择月份"></canvas>
+     <canvas tabindex="0" aria-label="${esc(names[metric2])}历史趋势，用左右键选择月份"></canvas>
      <div class="z-line z-caption"><span>${partial ? "末月样本不完整" : "按自然月统计"} · 缺失月份留空</span>${onMonth ? "<button data-month>看本月成交 〉</button>" : "<span>滑动查看各月</span>"}</div>
-     ${seg(names, metric, "metric", compare ? "z-eight" : "")}</div>`;
+     ${seg(names, metric2, "metric", compare ? "z-eight" : "")}</div>`;
       host.querySelector("[data-prev]").onclick = () => select(index2 - 1);
       host.querySelector("[data-next]").onclick = () => select(index2 + 1);
       if (onMonth) host.querySelector("[data-month]").onclick = () => onMonth(months[index2]);
       host.querySelectorAll("[data-metric]").forEach((b) => b.onclick = () => {
-        metric = Number(b.dataset.metric);
+        metric2 = Number(b.dataset.metric);
         update();
       });
       const canvas = host.querySelector("canvas");
@@ -1041,7 +1041,7 @@
     const firstEnd = monthShift(start2, width - 1), lastStart = monthShift(end, 1 - width);
     const left = tx.filter((r) => r[0] <= firstEnd);
     const right = tx.filter((r) => r[0] >= lastStart);
-    const change = Math.min(left.length, right.length) >= 3 ? delta(price(right), price(left)) : null;
+    const change2 = Math.min(left.length, right.length) >= 3 ? delta(price(right), price(left)) : null;
     const available = (i) => tx.filter((r) => r[i] != null).length >= 3 ? quantile(tx.map((r) => r[i])) : null;
     return {
       name,
@@ -1051,7 +1051,7 @@
       unit: price(tx),
       value: available(6),
       size: available(2),
-      change,
+      change: change2,
       gap: quantile(listed),
       gapN: listed.length,
       days: quantile(cycles),
@@ -1126,12 +1126,148 @@
   </details>`;
   }
 
+  // static/explorer/insight.js
+  var stars = `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M10 3C9 10 8 11 1 12c7 1 8 2 9 9 1-7 2-8 9-9-7-1-8-2-9-9ZM19 0c-.6 3.7-1.3 4.4-5 5 3.7.6 4.4 1.3 5 5 .6-3.7 1.3-4.4 5-5-3.7-.6-4.4-1.3-5-5Zm0 15c-.4 2.9-1 3.5-4 4 3 .5 3.6 1.1 4 4 .4-2.9 1-3.5 4-4-3-.5-3.6-1.1-4-4Z"/></svg>`;
+  var insightButton = (compare = false) => `<button class="z-ai-open" aria-haspopup="dialog" data-action="insight">${stars}AI ${compare ? "对比" : "分析"}</button>`;
+  var value = (n, suffix = "", places = 0) => Number.isFinite(n) ? (0, import_market.fmt)(n, places) + suffix : "—";
+  var change = (n) => n == null ? "—" : (n > 0 ? "+" : "") + value(n, "%", 1);
+  var metric = (title, s) => `<span>${title}<b>${s}</b></span>`;
+  var flag = (t, i) => `<span class="za-tag">${t[i]}</span>`;
+  var colored = (title, text, icon) => `<div class="za-point"><i aria-hidden="true">${icon}</i><div><h3>${title}</h3><p>${esc(text)}</p></div></div>`;
+  function evidence(facts, names, focus2) {
+    const multi = facts.length > 1;
+    return facts.map(({ id, m: [n, observed, unit, delta2, gap, days, , peer, match] }, i) => {
+      const other = match && peer != null && focus2 !== "同类参照" ? `<p class="za-peer">同商圈${match[0] === 4 ? "四室及以上" : match[0] + " 室"}、相近面积的成交中，本小区单价中位数${Math.abs(peer) < 0.1 ? "与周边持平" : (peer > 0 ? "高于" : "低于") + "参照组 " + value(Math.abs(peer), "%", 1)}。本小区 ${match[1]} 笔，另有 ${match[3]} 个小区共 ${match[2]} 笔。</p>` : "";
+      return `<div class="za-subject">${multi ? `<h3>${flag("甲乙丙", i)}${esc(names.get(id))}</h3>` : ""}
+      <div class="za-values">${metric("成交样本", value(n, " 笔"))}${metric("单价中位数", value(unit, " 元/㎡"))}${metric("首尾变化", change(delta2))}</div>
+      ${multi ? "" : `<div class="za-values za-more">${metric("有成交月份", value(observed, " 个月"))}${metric("议价率中位数", value(gap, "%", 1))}${metric("周期中位数", value(days, " 天", 1))}</div>${other}`}
+    </div>`;
+    }).join("");
+  }
+  function fallback(status, period) {
+    const messages = {
+      sparse: ["样本不足，暂不生成判断", "每个对象至少需要 6 笔成交，覆盖 3 个完整月。" + (period === 4 ? "建议先补充同类房源记录。" : "可切换到更长的时间段再试。")],
+      limit: ["今日新报告额度已用完", "已生成的报告仍可查看。下面保留统计结果，未消耗会员查看次数。"],
+      unavailable: ["正在展示统计解读", "本次没有获得可核实的模型回复。可以先查看下方数据，稍后再试。"]
+    };
+    const [title, text] = messages[status] || messages.unavailable;
+    return `<div class="za-fallback"><h3>${title}</h3><p>${text}</p></div>`;
+  }
+  function report(r, o) {
+    const ready = r.status === "ready" && r.advice;
+    const date = ready ? new Date(r.created).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" }) : "";
+    const view = ready ? `<div class="za-advice">
+     ${colored("重点核查 · " + esc(r.advice.focus), r.advice.finding, "↗")}
+     ${colored("可能的误判", r.advice.risk, "!")}
+     ${colored("下一步核实", r.advice.next, "✓")}
+   </div>` : fallback(r.status, o.period);
+    const proof = `<div class="za-evidence">${evidence(r.facts, o.names, ready ? r.advice.focus : null)}</div>`;
+    return `${r.refresh_failed ? '<p class="za-fallback">本次更新未完成，保留上次报告。</p>' : ""}
+    ${ready ? proof + view : view + proof}
+    <details class="za-method"><summary>统计口径与样本范围</summary>
+      <p>按${o.district ? "各区" : "各小区"}全部户型、面积的成交计算，未满月的数据不参与。单价取逐套中位数，首尾变化比较期初与期末各 ${o.period === 4 ? 12 : 3} 个月，任一端不足 3 笔不计算。议价率为挂牌价减成交价后除以挂牌价，负数表示溢价。缺失或有效样本不足时显示「—」。</p>
+      ${r.facts.some((x) => x.m[8]) ? "<p>参照组取同一商圈、主力居室相同、面积在本小区中位数上下 15% 内的成交。本小区至少 5 笔，参照组至少 3 个其他小区、10 笔。</p>" : ""}
+    </details>
+    <div class="za-meta"><span>${ready ? `AI 生成 · ${esc(r.model)}<br>${date}${r.cached ? " · 已保存的报告" : ""}` : "统计解读 · 未使用模型结论"}</span>
+    ${r.admin && r.status !== "sparse" && r.status !== "limit" ? '<button data-ai="refresh">重新生成</button>' : ""}</div>`;
+  }
+  function preview(o) {
+    return `<div class="za-preview">
+    <div class="za-badge">会员报告预览</div>
+    <h3>${o.names.size > 1 ? "把几个选择放在同一时间段里看" : "哪些成交能作为价格参照？"}</h3>
+    <p>${esc(o.preview)}</p>
+    ${colored("成交与议价", "对照单价、挂牌让价幅度和成交周期，找出值得核实的变化。", "↗")}
+    ${colored("样本与风险", "检查成交月份是否集中，面积与户型的变化会不会影响判断。", "!")}
+    ${colored("看房核查清单", "根据这组样本，列出下一步需要核对的记录。", "✓")}
+    <div class="za-buttons"><button data-ai="login">${o.signed ? "兑换会员码" : "登录 / 兑换会员码"}</button><button data-ai="buy">购买会员</button></div>
+    <p class="za-fine">AI 分析包含在会员权益内，不额外扣次。仅分析当前可查看的数据。</p></div>`;
+  }
+  var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function analysisPanel({ load, login, buy }) {
+    let run, dialog;
+    function close() {
+      run?.abort();
+      run = null;
+      if (dialog?.open) dialog.close();
+      dialog?.remove();
+      dialog = null;
+    }
+    function open(o) {
+      close();
+      const multi = o.names.size > 1, name = multi ? o.district ? "行政区对比" : "小区对比" : [...o.names.values()][0];
+      const el = dialog = document.createElement("dialog");
+      el.className = "za-dialog";
+      el.id = "zAiDialog";
+      el.setAttribute("aria-labelledby", "zaHeading");
+      el.innerHTML = `<div class="za-shell"><div class="za-top"><div class="za-label">${stars}AI ${multi ? "对比分析" : "小区分析"}</div>
+      <button type="button" data-ai="close" aria-label="关闭分析" autofocus>×</button>
+      <h2 id="zaHeading">${esc(name)}</h2>
+      <p>${o.scope === "bj-current" ? "北京最新成交" : o.scope === "bj-history" ? "北京免费历史" : "上海历史样本"} · ${periods[o.period]} · ${esc(o.start)} 至 ${esc(o.end)}</p>
+      <small>全部户型与面积 · 仅统计完整月 · 不额外扣次</small></div>
+      <div class="za-body" aria-live="polite"></div></div>`;
+      document.getElementById("zhFoot").before(el);
+      const body = el.querySelector(".za-body");
+      async function generate(refresh = false) {
+        run?.abort();
+        const controller = run = new AbortController();
+        const current = () => dialog === el && !controller.signal.aborted;
+        const request = { scope: o.scope, period: o.period, ids: [...o.names.keys()], refresh, receipt: o.receipt || null };
+        body.innerHTML = `<div class="za-pending" role="status"><div class="za-spin">${stars}</div>
+         <h3>${refresh ? "正在更新报告" : "正在分析成交样本"}</h3><p>核对样本覆盖、价格变化和可比性</p><i></i><i></i><i></i></div>`;
+        el.scrollTop = 0;
+        try {
+          for (let i = 0; i < 15; i++) {
+            if (!current()) return;
+            const r = await load(request, controller.signal);
+            if (!current()) return;
+            if (r.status === "pending") {
+              request.refresh = false;
+              await wait(1800);
+              continue;
+            }
+            if (r.scope !== o.scope || r.period !== o.period || r.facts?.length !== o.names.size || !r.facts.every((x) => o.names.has(x.id))) throw Error("report_unavailable");
+            body.innerHTML = report(r, o);
+            return;
+          }
+          throw Error("busy");
+        } catch (e) {
+          if (!current()) return;
+          const auth = ["verified_email_required", "membership_required"].includes(e.message);
+          const text = auth ? "请登录有效会员账号后再试。" : e.message === "community_locked" ? "请先在小区详情查看最新成交，再分析已解锁的数据。" : e.message === "rate_limited" ? "查询较频繁，请稍后再试。" : "报告暂时无法读取。可先返回页面查看统计解读。";
+          body.innerHTML = `<div class="za-fallback"><h3>本次未生成报告</h3><p>${text}</p></div>
+          <div class="za-buttons"><button data-ai="close">返回</button><button data-ai="${auth ? "login" : "retry"}">${auth ? "登录 / 兑换会员码" : "重试"}</button></div>`;
+        }
+      }
+      el.onclick = (event) => {
+        if (dialog !== el) return;
+        const action = event.target.closest("[data-ai]")?.dataset.ai;
+        if (event.target === el || action === "close") return close();
+        if (action === "buy" || action === "login") {
+          close();
+          return action === "buy" ? buy() : login();
+        }
+        if (action === "refresh" || action === "retry") void generate(action === "refresh");
+      };
+      el.oncancel = (e) => {
+        e.preventDefault();
+        close();
+      };
+      el.onclose = () => {
+        if (dialog === el) close();
+      };
+      el.showModal();
+      if (o.member) void generate();
+      else body.innerHTML = preview(o);
+    }
+    return { open, close };
+  }
+
   // static/explorer/budget.js
   var import_plan = __toESM(require_plan());
   var storageKey = "zhihui.housing.budgets.v1";
   var modes = { equal: "等额本息", principal: "等额本金" };
-  var fmt2 = (value, digits2 = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits2 });
-  var wan = (value) => fmt2(value / 1e4, 2);
+  var fmt2 = (value2, digits2 = 0) => value2.toLocaleString("zh-CN", { maximumFractionDigits: digits2 });
+  var wan = (value2) => fmt2(value2 / 1e4, 2);
   var defaults = () => Object.fromEntries(import_plan.fields.map((f) => [f.key, String(f.value)]));
   var css = `
 html:has(.zhb[open]){overflow:hidden}
@@ -1443,6 +1579,11 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     };
     const favorites = () => get(city + "-favorites"), recent = () => get(city + "-recent");
     const signed = () => user.tier !== "free";
+    const insights = analysisPanel({
+      login: () => openAccessDialog(),
+      buy: () => contact(),
+      load: (query2, signal) => cloud.communityInsight(query2, signal)
+    });
     const memberCache = memberIndexes((...args) => cloud.rpc(...args));
     const full = () => city === "bj" && unmetered(user);
     const badge = () => user.is_admin ? "超级管理员" : user.tier === "paid" ? "会员中心" : signed() ? "我的账号" : "登录";
@@ -1464,7 +1605,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     const title = (name, right = "", hint = "") => `<div class="z-line z-title"><div><h1>${esc(name)}</h1>${hint ? `<p>${esc(hint)}</p>` : ""}</div><div class="z-actions">${right}</div></div>`;
     const blank = (msg) => `<div class="z-card z-empty">${esc(msg)}</div>`;
     const locked = () => `<div class="z-card z-empty">邮箱登录后可免费查询，不扣次数。<button class="z-primary" data-action="login">登录查看</button></div>`;
-    const report = () => '<button class="z-link" data-action="market">地图与市场报告 〉</button>';
+    const report2 = () => '<button class="z-link" data-action="market">地图与市场报告 〉</button>';
     function toast(msg) {
       $("zhToast").textContent = msg;
       $("zhToast").hidden = false;
@@ -1496,6 +1637,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       go(i < 0 ? { 1: 1, 2: 1, 3: 2 }[tabParam] || 0 : i, ["market", "macro", "directory"].includes(view) ? view : "", true);
     }
     function teardown() {
+      insights.close();
       dispose?.();
       dispose = null;
       releasePlot();
@@ -1607,7 +1749,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       page.innerHTML = cityTabs() + title(d + "二手房", directoryLink + budgetLink, data.latest ? "" : "免费至 " + data.last) + note() + `<div class="z-grid"><div>${periodBar()}<div class="z-change z-line"><b>单价涨跌幅</b><span>${start2} 至 ${end}</span><b>${pct(growth)}</b></div><div id="zPlot"></div>
      <div class="z-card z-facts"><div>区间成交笔数<b>${(0, import_market.fmt)(n)} 笔</b></div><div>成交均价<b>${(0, import_market.fmt)(avg)} 元/㎡</b></div><div>${district === "全市" ? '<button class="z-link" data-tab="2">查小区 〉</button>' : '<button class="z-link" data-region="全市">返回全市 〉</button>'}</div></div>
      <p class="z-hint">区间统计按完整月计算。涨跌幅比较首尾各 ${period === 4 ? 12 : 3} 个月单价中位数，每端至少 3 笔。月度价格不足 3 笔留空。</p>
-     ${city === "bj" ? `<div class="z-card z-line"><div><b>最新市场报告</b><p class="z-hint">样本至 2026-11-09 · 11 月仅含月初</p></div>${report()}</div>` : ""}</div>
+     ${city === "bj" ? `<div class="z-card z-line"><div><b>最新市场报告</b><p class="z-hint">样本至 2026-11-09 · 11 月仅含月初</p></div>${report2()}</div>` : ""}</div>
      <div class="z-card"><div class="z-line"><h2>行政区行情</h2><small>${periods[period]} · 点击看走势</small></div>
      <div class="z-row z-areas z-head"><span>区域</span>${["成交数", "均价", "涨跌幅"].map((t, i) => `<button data-sort="${i}">${t}${regionSort === i ? regionReverse ? "↑" : "↓" : "↕"}</button>`).join("")}<span>对比</span></div>
      ${districts.map((key) => {
@@ -1617,9 +1759,9 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
      </div></div>`;
       plot($("zPlot"), [region], start2, data.latest ? data.last.slice(0, 7) : end, { partial: data.latest });
     }
-    function homeRow(h, index2 = "", val = "", change = "", compact = false) {
+    function homeRow(h, index2 = "", val = "", change2 = "", compact = false) {
       const [id, d, b, c] = h;
-      return `<div class="z-row z-house ${compact ? "z-compact" : ""}">${compact ? "" : `<span class="z-num">${index2}</span>`}<button data-home="${id}"><b>${esc(c)}</b><small>${esc(cityLabel(d))} · ${esc(b)}</small></button><strong>${val}</strong>${compact ? "" : `<span>${change}</span>`}${plus(id)}</div>`;
+      return `<div class="z-row z-house ${compact ? "z-compact" : ""}">${compact ? "" : `<span class="z-num">${index2}</span>`}<button data-home="${id}"><b>${esc(c)}</b><small>${esc(cityLabel(d))} · ${esc(b)}</small></button><strong>${val}</strong>${compact ? "" : `<span>${change2}</span>`}${plus(id)}</div>`;
     }
     function browse() {
       page.innerHTML = `<div class="z-cover ${city}"><div>${citySwitch()}<b>二手房成交</b></div>${directoryLink}</div>
@@ -1711,7 +1853,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     async function comparePage() {
       const group = chosen();
       const options2 = compareMode ? heads().map((d) => [d, cityLabel(d)]) : data.homes.map((h) => [h[0], h[3] + " · " + h[1] + " " + h[2]]);
-      page.innerHTML = title("同口径对比", budgetLink) + seg(["小区对比", "行政区对比"], compareMode, "compare", "z-toggle") + `<div class="z-choices">${group.map((id) => `<button data-add="${esc(id)}" data-kind="${compareMode}">${esc(compareMode ? cityLabel(id) : lookup(id)?.[3])}　×</button>`).join("")}
+      page.innerHTML = title("同口径对比", budgetLink + (group.length >= 2 ? insightButton(true) : "")) + seg(["小区对比", "行政区对比"], compareMode, "compare", "z-toggle") + `<div class="z-choices">${group.map((id) => `<button data-add="${esc(id)}" data-kind="${compareMode}">${esc(compareMode ? cityLabel(id) : lookup(id)?.[3])}　×</button>`).join("")}
     ${group.length < 3 ? `<button class="z-add" data-action="choose">＋ 选${compareMode ? "行政区" : "小区"}</button>` : ""}</div><div id="zChoose" class="z-card" hidden></div>
     <div id="zCompare"></div>`;
       const chooser = $("zChoose");
@@ -1826,6 +1968,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       $("zEmail").textContent = identifier() + (user.expires_at && user.tier === "paid" ? " · 有效至 " + new Date(user.expires_at).toLocaleDateString("zh-CN") : "");
     }
     function clearDetail() {
+      insights.close();
       revision++;
       window.dispatchEvent(new Event("zh-clear"));
       sales = [];
@@ -1925,7 +2068,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
     function profileBox() {
       if (!signed()) return '<button class="z-link" data-action="login">登录查小区档案 〉</button>';
       if (!Object.keys(profile).length) return "<small>暂无已匹配档案</small>";
-      return `<details><summary>小区档案　${esc(profile.address || "查看详情")}</summary>${profileHTML(profile)}</details>`;
+      return `<details><summary>小区档案<span>　${esc(profile.address || "查看详情")}</span></summary>${profileHTML(profile)}</details>`;
     }
     const options = (key, pairs, v) => `<select data-change="${key}" aria-label="${esc(pairs[0][1])}">${pairs.map(([x, t]) => `<option value="${esc(x)}" ${x == v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
     function filtered() {
@@ -1941,7 +2084,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       $("communityDetail").dataset.city = city;
       detail.innerHTML = `<div class="z-line z-crumb"><button data-action="back">‹ 返回</button><span>${esc(place())} 〉 ${esc(district2)} 〉 ${esc(business_area)}</span><button data-action="records">逐套成交 ↓</button></div>
     ${title(community, id ? `<button class="z-link" data-action="favorite">${favorites().includes(id) ? "♥ 已收藏" : "♡ 收藏"}</button>${plus(id)}` : "")}
-    <div class="z-line z-meta"><div id="zProfile">${profileBox()}</div>${budgetLink}</div>
+    <div class="z-line z-meta"><div id="zProfile">${profileBox()}</div><div class="z-actions">${budgetLink}${id && sales.length ? insightButton() : ""}</div></div>
     ${city === "bj" && !paid ? full() && /暂未收录新数据/.test(warning) ? "" : membership(user, "detail") : `<p class="z-hint z-current">${paid ? "最新成交" : "上海历史"} · 数据截至 ${latest}，末月不完整</p>`}
     ${city === "bj" && !paid ? '<p class="z-hint">免费成交截至 2026-01-01</p>' : ""}
     ${warning ? `<p role="status" class="z-hint">${esc(warning)}</p>` : ""}
@@ -1988,6 +2131,7 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       const changed2 = previous !== session;
       if (!changed2 && oldQuota === next.remaining_views) return;
       if (changed2) {
+        insights.close();
         memberCache.reset();
         if (wasUnlimited && city === "bj") data = cache.bj;
         if (wasUnlimited && !unmetered(user)) compare.bj[0] = [];
@@ -2048,10 +2192,38 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       go(2);
       requestAnimationFrame(() => $("zSearch")?.querySelector("input").focus());
     }
+    function showInsights() {
+      const multi = tab === 3, region = multi && compareMode === 1;
+      if (!multi && (!selection?.id || sub !== "detail" || !sales.length)) return;
+      const codes = multi ? chosen().slice() : [selection.id];
+      if (multi && codes.length < 2) return;
+      const names = /* @__PURE__ */ new Map();
+      let preview2 = "";
+      const current = city === "bj" && (multi ? !!data.latest : paid);
+      const scope2 = city === "sh" ? "sh-history" : current ? "bj-current" : "bj-history";
+      const end = current ? "2026-10" : city === "sh" ? data.end : "2025-12";
+      const start2 = period === 4 ? data.windows[4][0] : monthShift(end, 1 - data.windows[period][2]);
+      for (const code of codes) {
+        const h = region ? null : lookup(code);
+        const same = multi && h && codes.some((id) => id !== code && lookup(id)?.[3] === h[3]);
+        const name = region ? cityLabel(code) : multi ? same ? h[1] + " · " + h[2] + " · " + h[3] : h[3] : selection.community;
+        names.set(region ? "d:" + code : code, name);
+      }
+      if (multi) preview2 = Array.from(names.values()).join("、") + " 将按相同月份对比。";
+      else {
+        const samples = sales.filter((t) => t.sale_date.slice(0, 7) >= start2 && t.sale_date.slice(0, 7) <= end);
+        const months = new Set(samples.map((r) => r.sale_date.slice(0, 7))).size;
+        preview2 = `在当前可见区间，${(0, import_market.fmt)(samples.length)} 笔成交分布在 ${months} 个月。` + (samples.length < 6 || months < 3 ? "本期样本不足，可切换到更长区间。" : "开通会员可查看下面三项分析。");
+      }
+      const member = user.is_admin === true || user.tier === "paid" && Date.parse(user.expires_at) > Date.now();
+      const receipt = current && !multi && !unmetered(user) && typeof communityReceipt === "string" ? communityReceipt : null;
+      insights.open({ names, preview: preview2, period, start: start2, end, scope: scope2, receipt, member, district: region, signed: signed() });
+    }
     function back() {
       go(prior === 2 ? 2 : prior, "", true);
     }
     const actions = {
+      insight: showInsights,
       retry: () => sub === "detail" && selection?.id ? openHome(selection.id) : render(),
       market: () => {
         if (city !== "bj") {
@@ -2145,11 +2317,11 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       }
     }
     function changed(e) {
-      const key = e.target.dataset.change, value = e.target.value;
+      const key = e.target.dataset.change, value2 = e.target.value;
       if (!key) return;
       if (key === "city") {
-        if (value === city) return;
-        city = value;
+        if (value2 === city) return;
+        city = value2;
         district = "全市";
         query = filter = "";
         limit = 30;
@@ -2157,15 +2329,15 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
         return go(tab);
       }
       if (sub === "detail") {
-        if (key === "size") size = value;
-        if (key === "room") room = value;
-        if (key === "order") order = +value;
+        if (key === "size") size = value2;
+        if (key === "room") room = value2;
+        if (key === "order") order = +value2;
         return drawHome();
       }
-      if (key === "filter") filter = value;
-      if (key === "period") period = +value;
-      if (key === "top") top = +value;
-      if (key === "sort") sort = +value;
+      if (key === "filter") filter = value2;
+      if (key === "period") period = +value2;
+      if (key === "top") top = +value2;
+      if (key === "sort") sort = +value2;
       limit = 30;
       browse();
     }

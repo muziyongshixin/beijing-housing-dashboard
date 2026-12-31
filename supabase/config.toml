@@ -44,3 +44,6 @@ verify_jwt = false
 
 [functions.market-compute]
 verify_jwt = false
+[functions.community-insight]
+# Validate the Supabase session with auth/v1/user before any service-role RPC.
+verify_jwt = false

@@ -1,6 +1,7 @@
 import '../public-download.js'
 import {memberIndexes,membership,unmetered} from './member'
 import {review} from './review'
+import {analysisPanel,insightButton} from './insight'
 import {esc,fmt,pct,plot,seg,periods,monthShift,byMonth,releasePlot} from './trend'
 import {openBudget,budgetList} from './budget'
 import house from './House-on.png'
@@ -24,6 +25,8 @@ function start(){
  const save=(k,v)=>{try{localStorage.setItem('zh-web-'+k,JSON.stringify(v))}catch{toast('浏览器无法保存，请检查隐私设置')}}
  const favorites=()=>get(city+'-favorites'), recent=()=>get(city+'-recent')
  const signed=()=>user.tier!=='free'
+ const insights=analysisPanel({login:()=>openAccessDialog(),buy:()=>contact(),
+   load:(query,signal)=>cloud.communityInsight(query,signal)})
  const memberCache=memberIndexes((...args)=>cloud.rpc(...args))
  const full=()=>city==='bj'&&unmetered(user)
  const badge=()=>user.is_admin?'超级管理员':user.tier==='paid'?'会员中心':signed()?'我的账号':'登录'
@@ -70,6 +73,7 @@ function start(){
    go(i<0?({1:1,2:1,3:2}[tabParam]||0):i,['market','macro','directory'].includes(view)?view:'',true)
  }
  function teardown(){
+   insights.close()
    dispose?.();dispose=null;releasePlot();revision++;searchVersion++
    $('zhAccount').hidden=true
    document.querySelector('.access-banner').hidden=true
@@ -258,7 +262,7 @@ function start(){
  async function comparePage(){
    const group=chosen()
    const options=compareMode?heads().map(d=>[d,cityLabel(d)]):data.homes.map(h=>[h[0],h[3]+' · '+h[1]+' '+h[2]])
-   page.innerHTML=title('同口径对比',budgetLink)+seg(['小区对比','行政区对比'],compareMode,'compare','z-toggle')+
+   page.innerHTML=title('同口径对比',budgetLink+(group.length>=2?insightButton(true):''))+seg(['小区对比','行政区对比'],compareMode,'compare','z-toggle')+
     `<div class="z-choices">${group.map(id=>`<button data-add="${esc(id)}" data-kind="${compareMode}">${esc(compareMode?cityLabel(id):lookup(id)?.[3])}　×</button>`).join('')}
     ${group.length<3?`<button class="z-add" data-action="choose">＋ 选${compareMode?'行政区':'小区'}</button>`:''}</div><div id="zChoose" class="z-card" hidden></div>
     <div id="zCompare"></div>`
@@ -352,6 +356,7 @@ function start(){
    $('zEmail').textContent=identifier()+(user.expires_at&&user.tier==='paid'?' · 有效至 '+new Date(user.expires_at).toLocaleDateString('zh-CN'):'')
  }
  function clearDetail(){
+   insights.close()
    revision++
    window.dispatchEvent(new Event('zh-clear'))
    sales=[];paid=false;profile={};month=room=size='';order=0
@@ -429,7 +434,7 @@ function start(){
  function profileBox(){
    if(!signed())return '<button class="z-link" data-action="login">登录查小区档案 〉</button>'
    if(!Object.keys(profile).length)return '<small>暂无已匹配档案</small>'
-   return `<details><summary>小区档案　${esc(profile.address||'查看详情')}</summary>${profileHTML(profile)}</details>`
+   return `<details><summary>小区档案<span>　${esc(profile.address||'查看详情')}</span></summary>${profileHTML(profile)}</details>`
  }
  const options=(key,pairs,v)=>`<select data-change="${key}" aria-label="${esc(pairs[0][1])}">${pairs.map(([x,t])=>`<option value="${esc(x)}" ${x==v?'selected':''}>${esc(t)}</option>`).join('')}</select>`
  function filtered(){
@@ -445,7 +450,7 @@ function start(){
    $('communityDetail').dataset.city=city
    detail.innerHTML=`<div class="z-line z-crumb"><button data-action="back">‹ 返回</button><span>${esc(place())} 〉 ${esc(district)} 〉 ${esc(business_area)}</span><button data-action="records">逐套成交 ↓</button></div>
     ${title(community,id?`<button class="z-link" data-action="favorite">${favorites().includes(id)?'♥ 已收藏':'♡ 收藏'}</button>${plus(id)}`:'')}
-    <div class="z-line z-meta"><div id="zProfile">${profileBox()}</div>${budgetLink}</div>
+    <div class="z-line z-meta"><div id="zProfile">${profileBox()}</div><div class="z-actions">${budgetLink}${id&&sales.length?insightButton():''}</div></div>
     ${city==='bj'&&!paid?(full()&&/暂未收录新数据/.test(warning)?'':membership(user,'detail')):`<p class="z-hint z-current">${paid?'最新成交':'上海历史'} · 数据截至 ${latest}，末月不完整</p>`}
     ${city==='bj'&&!paid?'<p class="z-hint">免费成交截至 2026-01-01</p>':''}
     ${warning?`<p role="status" class="z-hint">${esc(warning)}</p>`:''}
@@ -485,6 +490,7 @@ function start(){
    const changed=previous!==session
    if(!changed&&oldQuota===next.remaining_views)return
    if(changed){
+     insights.close()
      memberCache.reset()
      if(wasUnlimited&&city==='bj')data=cache.bj
      if(wasUnlimited&&!unmetered(user))compare.bj[0]=[]
@@ -534,8 +540,37 @@ function start(){
    mode=1;query='';filter='';limit=30;go(2)
    requestAnimationFrame(()=>$('zSearch')?.querySelector('input').focus())
  }
+ function showInsights(){
+   const multi=tab===3, region=multi&&compareMode===1
+   if(!multi&&(!selection?.id||sub!=='detail'||!sales.length))return
+   const codes=multi?chosen().slice():[selection.id]
+   if(multi&&codes.length<2)return
+   const names=new Map()
+   let preview=''
+   const current=city==='bj'&&(multi?!!data.latest:paid)
+   const scope=city==='sh'?'sh-history':current?'bj-current':'bj-history'
+   const end=current?'2026-10':city==='sh'?data.end:'2025-12'
+   const start=period===4?data.windows[4][0]:monthShift(end,1-data.windows[period][2])
+   for(const code of codes){
+     const h=region?null:lookup(code)
+     const same=multi&&h&&codes.some(id=>id!==code&&lookup(id)?.[3]===h[3])
+     const name=region?cityLabel(code):multi?(same?h[1]+' · '+h[2]+' · '+h[3]:h[3]):selection.community
+     names.set(region?'d:'+code:code,name)
+   }
+   if(multi)preview=Array.from(names.values()).join('、')+' 将按相同月份对比。'
+   else{
+     const samples=sales.filter(t=>t.sale_date.slice(0,7)>=start&&t.sale_date.slice(0,7)<=end)
+     const months=new Set(samples.map(r=>r.sale_date.slice(0,7))).size
+     preview=`在当前可见区间，${fmt(samples.length)} 笔成交分布在 ${months} 个月。`+
+       (samples.length<6||months<3?'本期样本不足，可切换到更长区间。':'开通会员可查看下面三项分析。')
+   }
+   const member=user.is_admin===true||(user.tier==='paid'&&Date.parse(user.expires_at)>Date.now())
+   const receipt=current&&!multi&&!unmetered(user)&&typeof communityReceipt==='string'?communityReceipt:null
+   insights.open({names,preview,period,start,end,scope,receipt,member,district:region,signed:signed()})
+ }
  function back(){go(prior===2?2:prior,'',true)}
  const actions={
+   insight:showInsights,
    retry:()=>sub==='detail'&&selection?.id?openHome(selection.id):render(),
    market:()=>{if(city!=='bj'){city='bj';district='全市';filter=query=''}go(1,'market')},macro:()=>go(1,'macro'),directory:()=>go(2,'directory'),
    loan:()=>openBudget(),plans:()=>budgetList(),login:openAccessDialog,logout:()=>logout(),

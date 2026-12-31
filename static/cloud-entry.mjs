@@ -10,6 +10,27 @@ const sessionStore=createAuthStorage({local:browserStorage('localStorage'),sessi
 const client=createClient(url,publicKey,{auth:{storageKey,storage:sessionStore.storage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false},global:{fetch:(url,options)=>fetch(url,{...options,cache:'no-store',signal:options?.signal||AbortSignal.timeout(15000)})}});
 window.HousingCloud={client,sessionStore,communityHistory,latestMonth:'2026-11',
   async validateViews(market,community){const {data,error}=await client.rpc('housing_validate_views',{p_market:market,p_community:community});if(error)throw error;if(data?.error)throw Error(data.error);return data;},
+  async communityInsight(params,signal){
+    const {data:{session},error}=await client.auth.getSession()
+    if(error||!session||!sessionStore.isCurrent(session))throw Error('verified_email_required')
+    const stop=new AbortController()
+    const cancel=()=>stop.abort()
+    const timer=setTimeout(cancel,60000)
+    signal?.addEventListener('abort',cancel,{once:true})
+    try{
+      if(signal?.aborted)throw Error('closed')
+      const res=await fetch(url+'/functions/v1/community-insight',{method:'POST',cache:'no-store',
+        headers:{apikey:publicKey,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
+        body:JSON.stringify(params),signal:stop.signal})
+      const body=await res.json()
+      if(!sessionStore.isCurrent(session))throw Error('verified_email_required')
+      if(!res.ok||body?.error)throw Error(body?.error||'report_unavailable')
+      return body
+    }finally{
+      clearTimeout(timer)
+      signal?.removeEventListener('abort',cancel)
+    }
+  },
   async marketReport(params,requestId){
     const {data:{session},error}=await client.auth.getSession();
     if(error)throw error;if(!session||!sessionStore.isCurrent(session))throw Error('verified_email_required');

@@ -159,3 +159,72 @@ test('全国页有登录和会员说明，购买入口到微信联系方式及�
   assert.match(select('#purchaseTitle').textContent,/购买会员.*查看最新数据/)
   assert.doesNotMatch(select('#accessDialog').textContent,/Token/i)
 })
+
+async function selectPair(t){
+  const ui=site(t,'#city')
+  const {w,tab,wait}=ui
+  w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','')}
+  w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open')}
+  await wait('#zPlot canvas')
+  const buttons=w.document.querySelectorAll('[data-kind="1"]')
+  buttons[0].click();buttons[1].click()
+  tab(3)
+  await wait('#zCompare canvas')
+  return ui
+}
+
+test('AI preview links to signup, authenticated comparison uses the visible period and declines late reports after logout',async t=>{
+  const {w,select,wait}=await selectPair(t)
+  let calls=0,finish,stopped
+  w.cloud={communityInsight:async(query,signal)=>{
+    calls++
+    stopped=signal
+    assert.equal(query.scope,'bj-history')
+    assert.equal(query.receipt,null)
+    assert.equal(query.period,1)
+    assert.equal(query.ids.length,2)
+    return new Promise(resolve=>{finish=()=>resolve({scope:query.scope,period:1,status:'ready',facts:query.ids.map(id=>({id,m:[21,11,37000,1.3]})),
+      advice:{focus:'首尾单价',finding:'某私有报告',risk:'各种风险',next:'检查房源'}})})
+  }}
+  select('.z-ai-open').click()
+  assert.ok(select('.za-preview'));assert.equal(calls,0)
+  select('[data-ai=login]').click()
+  assert.ok(select('#accessDialog[open]'))
+  select('#accessDialog').close()
+  w.Zh.accountChanged({...basic,tier:'paid',expires_at:new Date(Date.now()+60000).toISOString(),unlimited_views:false,remaining_views:1})
+  await wait('#zCompare canvas')
+  select('.z-ai-open').click()
+  assert.equal(calls,1)
+  assert.ok(select('.za-pending'))
+  w.Zh.accountChanged({tier:'free'})
+  finish()
+  await tick()
+  assert.equal(stopped.aborted,true)
+  assert.equal(select('#zAiDialog'),null)
+  assert.doesNotMatch(w.document.body.textContent,/某私有报告/)
+})
+test('AI comparison maps labels by response id, escapes text and shows statistics during fallback',async t=>{
+  const {w,select,wait}=await selectPair(t)
+  let status='ready'
+  w.cloud={communityInsight:async q=>({status,scope:q.scope,period:q.period,facts:q.ids.slice().reverse().map(id=>({id,m:[30,10,45000,2.3,4,70]})),
+    advice:status==='ready'?{focus:'首尾单价',finding:'<img src=x>',risk:'风险',next:'复核'}:null,
+    model:'demo',created:'2026-11-15',cached:true,admin:false})}
+  w.Zh.accountChanged({...basic,tier:'paid',expires_at:new Date(Date.now()+60000).toISOString(),unlimited_views:false,remaining_views:2})
+  await wait('#zCompare canvas')
+  const names=[...w.document.querySelectorAll('#zCompare .z-stat > b')].map(node=>node.textContent)
+  assert.equal(names.length,2)
+  select('.z-ai-open').click()
+  await wait('.za-advice')
+  assert.deepEqual([...w.document.querySelectorAll('.za-subject h3')].map(node=>node.textContent),['甲'+names[1],'乙'+names[0]])
+  assert.equal(select('.za-advice img'),null)
+  assert.match(select('.za-meta').textContent,/已保存/)
+  assert.equal(select('[data-ai=refresh]'),null)
+  for(const code of ['limit','sparse','unavailable']){
+    status=code
+    select('[data-ai=close]').click()
+    select('.z-ai-open').click()
+    await wait('.za-fallback')
+    assert.equal(select('.za-advice'),null)
+    assert.ok(select('.za-evidence'))
+  }
+})

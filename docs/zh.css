@@ -389,3 +389,120 @@
   .zh .z-plot .z-line{gap:5px}
   .zh .z-board{gap:0;padding:2px}
 }
+
+/* Community analysis shares the same placement and permissions as the chart. */
+.zh .z-ai-open {
+  display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:8px 15px;
+  border-radius:11px;color:#fff;background:linear-gradient(116deg,#10455a,#016a61);
+  font-size:14px;font-weight:680;white-space:nowrap;box-shadow:0 3px 8px #0a605721
+}
+.z-ai-open svg,.za-label svg {color:#96f3d4;flex:none}
+.zh .z-ai-open:hover {background:#005b56}
+.zh .z-ai-open:active {transform:translateY(1px)}
+.z-meta {flex-wrap:wrap;gap:10px}
+.z-meta #zProfile {flex:1;min-width:96px;overflow-wrap:anywhere}
+.z-meta #zProfile:has(details[open]) {flex-basis:100%}
+.z-meta .z-actions {margin-left:auto}
+body:has(.za-dialog[open]) {overflow:hidden}
+.za-dialog {
+  color:var(--ink);background:#f2f6f7;border:0;border-radius:24px;width:min(664px,calc(100vw - 36px));
+  max-height:min(90dvh,970px);margin:auto;overscroll-behavior:contain;padding:0;
+  box-sizing:border-box;box-shadow:0 22px 95px #08202c45;text-align:left
+}
+.za-dialog::backdrop {background:#0a242da1;backdrop-filter:blur(4px)}
+.za-dialog * {box-sizing:border-box}
+.za-dialog :is(h2,h3,p) {margin:0;padding:0}
+.za-dialog h3 {font-size:15px;line-height:1.5;color:var(--ink);font-weight:680}
+.za-dialog p {font-size:14px;line-height:1.74;color:#405967}
+.za-dialog button {padding:0;border:0;background:none;color:var(--green);min-height:36px;cursor:pointer;font:inherit;font-weight:620}
+.za-dialog button:focus-visible {outline:3px solid #48b5a9;outline-offset:2px}
+.za-top {
+  position:relative;isolation:isolate;overflow:hidden;color:#fff;padding:24px 32px 25px;
+  background:radial-gradient(ellipse at 95% 110%,#0d786f,transparent 68%),#102d3d
+}
+.za-top:after {
+  content:"";position:absolute;z-index:-1;inset:0 0 0 52%;opacity:.23;
+  background:repeating-radial-gradient(ellipse at 94% 140%,transparent 0 12px,#68ceba 13px,transparent 14px 20px);
+  mask-image:linear-gradient(90deg,transparent,#000)
+}
+.za-label {color:#95edd6;font-size:14px;font-weight:630;display:flex;align-items:center;gap:7px}
+.za-dialog .za-top button {
+  display:grid;place-items:center;position:absolute;right:20px;top:18px;background:#ffffff1c;
+  width:36px;border-radius:50%;color:white;font:400 25px/1 sans-serif
+}
+.za-dialog .za-top button:hover {background:#ffffff36}
+.za-top h2 {color:white;font-size:25px;line-height:1.3;margin:13px 20px 8px 0;overflow-wrap:anywhere}
+.za-top p {color:#ecfffc;font-size:14px;font-weight:530}
+.za-top small {color:#c2e0dc;display:block;font-size:12px;margin-top:4px}
+.za-body {padding:18px 22px 16px}
+.za-advice,.za-evidence,.za-preview,.za-fallback,.za-pending {border-radius:17px;padding:4px 20px;background:#fff;margin-bottom:12px}
+.za-subject {padding:13px 0}
+.za-subject+.za-subject,.za-point+.za-point {border-top:1px solid #eaf0f2}
+.za-subject h3 {display:flex;align-items:center;gap:7px;font-size:14px;margin-bottom:8px}
+.za-tag {display:inline-grid;place-items:center;color:#00655b;background:#dcf5ef;font-size:12px;border-radius:6px;width:23px;height:23px;flex:none}
+.za-subject:nth-child(2) .za-tag {color:#985426;background:#fff0d7}
+.za-subject:nth-child(3) .za-tag {color:#475da5;background:#ebeffe}
+.za-values {display:grid;grid-template-columns:1fr 1.4fr .9fr;color:#536d81;font-size:12px;line-height:1.55}
+.za-values span:last-child {text-align:right}
+.za-values b {display:block;color:#102e3e;font-size:17px;line-height:1.55;white-space:nowrap}
+.za-more {margin-top:11px}
+.za-more b {font-size:14px}
+.za-peer {border-top:1px dashed #d3e6e6;padding-top:12px!important;margin-top:12px!important;font-size:13px!important}
+.za-point {display:flex;gap:12px;padding:14px 0}
+.za-point h3 {margin-bottom:4px}
+.za-point i {font:680 17px/1 sans-serif;color:#007865;display:grid;place-items:center;border-radius:9px;background:#def6ee;flex:0 0 29px;height:29px}
+.za-point:nth-of-type(2) i {color:#a95c19;background:#fff0d7}
+.za-point:nth-of-type(3) i {color:#3c6198;background:#edf1ff}
+.za-method {padding:6px 5px;color:#466074;font-size:13px}
+.za-method summary {cursor:pointer;font-weight:550;padding-block:4px}
+.za-method p {font-size:12px;margin-top:6px}
+.za-meta {padding:10px 5px 0;color:var(--muted);font-size:12px;line-height:1.6;display:flex;justify-content:space-between;align-items:center}
+.za-meta button {border:1px solid #cadded;background:#fff;padding-inline:14px;border-radius:10px}
+.za-preview {padding:20px;margin:0}
+.za-badge {display:inline-block;font-size:12px;color:#805021;background:#fff0d8;padding:4px 10px;border-radius:7px;margin-bottom:12px}
+.za-preview>h3 {font-size:19px;margin-bottom:7px}
+.za-preview>p {margin-bottom:5px}
+.za-buttons {display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:9px 0}
+.za-buttons button {border-radius:11px;background:#e0f1ed;min-height:43px;font-size:14px}
+.za-buttons button:last-child {background:#006c64;color:white}
+.za-preview .za-fine {font-size:12px;margin:6px 0 0;color:var(--muted)}
+.za-fallback {padding:17px 20px;background:#fff5e4}
+.za-fallback h3 {color:#865123;margin-bottom:4px}
+.za-pending {padding:32px 24px;text-align:center}
+.za-pending p {font-size:13px;margin:6px 0 25px}
+.za-spin {width:44px;height:44px;margin:0 auto 16px;display:grid;place-items:center;border-radius:50%;color:var(--green);background:#e5f5f1;box-shadow:0 0 0 7px #f2faf8}
+.za-pending i {height:9px;display:block;border-radius:8px;background:#e3eeed;margin:10px auto}
+.za-pending i:nth-last-child(2){width:90%}
+.za-pending i:last-child{width:70%}
+@media(prefers-reduced-motion:no-preference){
+  .za-spin,.za-pending i {animation:za-wait 1.4s ease-in-out infinite alternate}
+  @keyframes za-wait {from{opacity:.45}to{opacity:1}}
+}
+@media(max-width:680px){
+  .zh .z-ai-open {gap:4px;padding:7px 11px;min-height:36px;font-size:13px}
+  .z-meta .z-actions {gap:13px}
+  .za-dialog {margin:auto 0 0;max-height:93dvh;width:100%;max-width:100vw;border-radius:23px 23px 0 0}
+  .za-top {padding:19px 20px 18px}
+  .za-top h2 {font-size:21px;margin:12px 8px 5px 0}
+  .za-top p {font-size:12px}
+  .za-top small {font-size:11px}
+  .za-dialog .za-top button {right:14px;top:13px}
+  .za-body {padding:12px 12px calc(14px + env(safe-area-inset-bottom))}
+  .za-advice,.za-evidence {padding:2px 14px}
+  .za-preview {padding:16px}
+  .za-values b {font-size:15px}
+  .za-more b {font-size:13px}
+  .za-point {padding:13px 0;gap:9px}
+  .za-point i {flex-basis:24px;height:24px;font-size:15px}
+  .za-point p {font-size:14px}
+}
+@media(max-width:365px){
+  .z-meta .z-actions {gap:8px}
+  .zh .z-ai-open {padding:6px 8px;font-size:12px;gap:3px}
+  .za-values {font-size:11px}
+  .za-values b {font-size:13px}
+  .za-top p {font-size:11px}
+  .za-buttons button {font-size:13px}
+}
+
+@media(max-width:680px){.z-meta #zProfile summary span{display:none}}
