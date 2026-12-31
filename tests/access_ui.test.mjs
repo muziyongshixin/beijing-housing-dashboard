@@ -137,3 +137,24 @@ test('community public lookup is clamped to free history for a registered accoun
   assert.match(url,/end_month=2025-12/);assert.match(q('transactionBody').textContent,/2025-08-31/);
  }finally{f.d.window.close();}
 });
+
+test('Pages: exploring, sorting and login never spend a view before explicit unlock',async()=>{
+  const f=fixture(),{w,q}=f;
+  try{
+    await new Promise(r=>setImmediate(r));
+    const rendered=[];
+    w.Zh={beginDetail(){},clearDetail(){},accountChanged(){},renderDetail(data,paid){rendered.push(paid);}};
+    const rpc=w.HousingCloud.rpc;
+    let n=0;
+    w.HousingCloud.rpc=(name,args)=>{if(name==='housing_view_community')++n;return rpc(name,args)};
+    f.login();f.paid(new Date(Date.now()+60000).toISOString());
+    await w.refreshAccess();
+    await w.openCommunity(item);
+    assert.equal(n,0);assert.doesNotMatch(q('transactionBody').textContent,/2026/);
+    await w.requestLatest(item);
+    assert.equal(n,1);assert.match(q('transactionBody').textContent,/2026-08-29/);
+    assert.deepEqual(rendered,[false,true]);
+    await w.openCommunity(second);
+    assert.equal(n,1);assert.doesNotMatch(q('transactionBody').textContent,/2026/);
+  }finally{f.d.window.close();}
+});

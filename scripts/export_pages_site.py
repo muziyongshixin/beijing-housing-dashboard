@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Build the self-contained GitHub Pages edition of the housing dashboard.
 
-The source database is intentionally not copied as-is: repeated text is moved to
-small dimension tables and source URLs are stored as their 12-character record
-codes.  This keeps the browser database comfortably below GitHub's file limit.
+Build from the private source only. Paid rows, source IDs and unadjusted prices
+never enter the public SQLite file. Use --data-only to refresh Beijing data
+without touching the frontend or shared coordinates.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import hashlib
 import gzip
@@ -26,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 
 from access_control import PAID_FROM
 from public_data import build_free_snapshot, public_metadata
+from scripts.price_mask import PRICE_MASK, load_price_key, mask_prices
 
 
 SOURCE_DB = Path(os.environ.get("PAGES_SOURCE_DB", ROOT / "data" / "transactions.sqlite3")).expanduser().resolve()
@@ -42,7 +44,7 @@ SQLJS_FILES = {
 
 def reset_output() -> None:
     OUTPUT.mkdir(exist_ok=True)
-    for name in ("index.html", "app.js", "location-cache.js", "access.js", "analytics.js", "admin.html", "admin.js", "admin.css", "pages-data.js", "pages-client.js", "pages-worker.js", "styles.css", "product.css", "product.js", "cloud.js", "beijing-districts.geojson"):
+    for name in ("zh.js", "zh.css", "zh-macro.js", "zh-macro.css", "beijing.jpg", "index.html", "app.js", "location-cache.js", "access.js", "analytics.js", "admin.html", "admin.js", "admin.css", "pages-data.js", "pages-client.js", "pages-worker.js", "styles.css", "product.css", "product.js", "cloud.js", "beijing-districts.geojson"):
         shutil.copy2(ROOT / "static" / name, OUTPUT / name)
     index = (OUTPUT / "index.html").read_text(encoding="utf-8")
     index = index.replace(
@@ -87,15 +89,17 @@ def _create_target_schema(target: sqlite3.Connection) -> None:
         CREATE TABLE transactions(
             sale_date INTEGER NOT NULL, sale_month INTEGER NOT NULL, community_id INTEGER NOT NULL,
             layout_id INTEGER NOT NULL, orientation_id INTEGER NOT NULL, floor_id INTEGER NOT NULL,
-            area INTEGER NOT NULL, listing_price INTEGER, sale_price INTEGER NOT NULL,
-            unit_price INTEGER NOT NULL, cycle_days INTEGER, source_code
+            area INTEGER NOT NULL, listing_price REAL, sale_price REAL NOT NULL,
+            unit_price INTEGER NOT NULL, cycle_days INTEGER, source_code CHECK (source_code IS NULL)
         );
         """
     )
 
 
-def copy_full_source(source: sqlite3.Connection, target: sqlite3.Connection) -> None:
+def copy_full_source(source: sqlite3.Connection, target: sqlite3.Connection, key: bytes) -> None:
     """Build the compact public database from the current full local cache."""
+    if "id" not in {r[1] for r in source.execute("PRAGMA table_info(transactions)")}:
+        raise ValueError("必须从带原始成交编号的私有数据源构建，不能重复调整已发布的价格")
     source.execute("DROP TABLE IF EXISTS temp.public_transactions")
     source.execute(
         "CREATE TEMP TABLE public_transactions AS SELECT * FROM transactions WHERE sale_date < ?",
@@ -141,20 +145,21 @@ def copy_full_source(source: sqlite3.Connection, target: sqlite3.Connection) -> 
 
     query = f"""
         SELECT sale_date, sale_month, district, business_area, community, layout, orientation, floor,
-               area, listing_price, sale_price, unit_price, cycle_days, url
+               area, listing_price, sale_price, unit_price, cycle_days, id
         FROM {source_table} ORDER BY id
     """
     insert = "INSERT INTO transactions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     batch = []
     for row in source.execute(query):
-        sale_date, sale_month, district, area_name, community, layout, orientation, floor, area, listing, sale, unit, cycle, url = row
-        code = str(url or "").rsplit("/", 1)[-1].removesuffix(".html")
-        code_value = int(code) if code.isdigit() else code
+        sale_date, sale_month, district, area_name, community, layout, orientation, floor, area, listing, sale, unit, cycle, identity = row
+        sale, listing, unit = mask_prices(key, "bj", identity, sale, listing, unit)
+        # The browser expects totals in units of 100 yuan. Retain two decimals
+        # in that representation so small price differences survive rounding.
         batch.append((
             int(str(sale_date).replace("-", "")), int(str(sale_month).replace("-", "")),
             community_ids[(district, area_name, community)], layout_ids[layout],
             orientation_ids[orientation], floor_ids[floor], round(area * 100),
-            None if listing is None else round(listing * 100), round(sale * 100), round(unit), cycle, code_value,
+            None if listing is None else round(listing * 100, 2), round(sale * 100, 2), unit, cycle, None,
         ))
         if len(batch) >= 10_000:
             target.executemany(insert, batch)
@@ -229,7 +234,13 @@ def main() -> None:
     global OUTPUT, OUTPUT_DB
     if os.environ.get("PAGES_CUTOFF_DATE", PAID_FROM) != PAID_FROM or os.environ.get("ALLOW_PRIVATE_PAGES_EXPORT"):
         raise ValueError("免费发布边界固定为 2026-01-02 之前，不接受私有导出覆盖")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-only", action="store_true", help="仅更新北京价格数据和衍生文件")
+    args = parser.parse_args()
+    key = load_price_key()
     final = OUTPUT
+    if SOURCE_DB.is_relative_to(final.resolve()):
+        raise ValueError("禁止将已公开数据库作为原价输入")
     with tempfile.TemporaryDirectory(prefix="pages-stage-", dir=ROOT / ".private") as stage:
         free_db, _ = build_free_snapshot(SOURCE_DB, Path(stage) / "filtered")
         with sqlite3.connect(free_db.as_uri() + "?mode=ro", uri=True) as source:
@@ -237,15 +248,21 @@ def main() -> None:
         OUTPUT = Path(stage) / "docs"
         OUTPUT_DB = OUTPUT / "data/transactions.sqlite3"
         try:
-            reset_output()
+            if args.data_only:
+                (OUTPUT / "data").mkdir(parents=True)
+                (OUTPUT / "vendor").mkdir()
+                shutil.copy2(final / "pages-data.js", OUTPUT / "pages-data.js")
+            else:
+                reset_output()
             for name in SQLJS_FILES:
                 existing = final / "vendor" / name
                 if existing.exists():
                     shutil.copy2(existing, OUTPUT / "vendor" / name)
             ensure_sqljs()
             with sqlite3.connect(free_db.as_uri() + "?mode=ro", uri=True) as source, sqlite3.connect(OUTPUT_DB) as target:
-                copy_full_source(source, target)
-                export_locations(source, OUTPUT / "data/community-locations.json")
+                copy_full_source(source, target, key)
+                if not args.data_only:
+                    export_locations(source, OUTPUT / "data/community-locations.json")
                 target.commit()
                 target.execute("VACUUM")
             metadata["pages"] = {"edition": "static-wasm", "database": "data/transactions.sqlite3", "database_bytes": OUTPUT_DB.stat().st_size,
@@ -253,17 +270,22 @@ def main() -> None:
             compressed = gzip.compress(OUTPUT_DB.read_bytes(), compresslevel=6, mtime=0)
             (OUTPUT / 'data/transactions.sqlite3.gz').write_bytes(compressed)
             metadata['pages']['database_gzip'] = {'path':'data/transactions.sqlite3.gz', 'bytes':len(compressed), 'sha256':hashlib.sha256(compressed).hexdigest()}
+            metadata["price_mask"] = PRICE_MASK
             metadata["public_snapshot"] = {"cutoff_exclusive": PAID_FROM, "note": "免费快照截至 2026-01-01，1 月仅含 1 日。后续成交由服务器核验付费权益。"}
             (OUTPUT / "data/meta.json").write_text(json.dumps(metadata, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             subprocess.run(['node',str(ROOT / 'scripts/build_fast_pages.mjs'),str(OUTPUT)],check=True)
-            from build_public_history import build as build_public_history
+            from scripts.build_public_history import build as build_public_history
             build_public_history(OUTPUT)
             validate_public_artifact(OUTPUT)
-            from check_public_release import check_fast
-            check_fast(OUTPUT, json.loads((OUTPUT / "data/meta.json").read_text()))
-            version_assets(OUTPUT)
+            from scripts.check_public_release import check_fast, check_history
+            ready = json.loads((OUTPUT / "data/meta.json").read_text())
+            check_fast(OUTPUT, ready)
+            check_history(OUTPUT, ready)
+            if not args.data_only:
+                version_assets(OUTPUT)
             # Preserve domain settings. All generated files are validated before replacing any.
-            for source_path in OUTPUT.rglob("*"):
+            generated = OUTPUT / "data" if args.data_only else OUTPUT
+            for source_path in generated.rglob("*"):
                 if source_path.is_file():
                     destination = final / source_path.relative_to(OUTPUT)
                     destination.parent.mkdir(parents=True, exist_ok=True)

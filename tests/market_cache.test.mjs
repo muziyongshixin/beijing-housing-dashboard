@@ -79,3 +79,64 @@ test('dataset revision blocks stale new reports and lease storage; settings budg
  await assert.rejects(as('authenticated',admin,"select public.housing_admin_cache('settings',null,1,1) r"),/check constraint/);
  const list=await as('authenticated',admin,'select public.housing_admin_cache() r');assert.equal(list.revision,4);assert.ok(list.physical_bytes>0);assert.ok(list.entries.every(e=>!('payload' in e)));
 });
+
+test('the same display adjustment protects paid, legacy and Edge reads without changing quotas or raw facts',async()=>{
+  const load = path => readFile(new URL('../supabase/' + path,import.meta.url),'utf8');
+  await db.exec(await load('migrations/202609220008_market_compute.sql'));
+  await db.exec(await load('migrations/202612200010_paid_after_jan01.sql'));
+  await db.exec(`
+    update housing_private.paid_tokens set revoked_at=null,used_views=0,max_views=1;
+    insert into housing_private.transactions(id,community_id,sale_date,area,unit_price,sale_price,listing_price)
+      values(42,1,'2026-01-02',50,62340,312.54,349),(2,1,'2026-01-01',50,62340,312.54,349);
+  `);
+  const revision=async()=>Number((await rpc('housing_market_meta',[admin])).revision);
+  const before=await revision();
+  await db.exec(await load('migrations/202612310011_display_prices.sql'));
+  assert.equal(await revision(),before+1);
+  for (const role of ['anon','authenticated','service_role']) {
+    for (const name of ['price_offsets','display_transactions']) {
+      await assert.rejects(as(role,buyer,'select * from housing_private.'+name), /permission denied/);
+    }
+  }
+  const params=['测试','测试','甲'];
+  const view=(who,id)=>as('authenticated',who,'select public.housing_view_community($1,$2,$3,$4) r',[...params,id]);
+  const legacy=who=>as('authenticated',who,'select public.housing_new_transactions($1,$2,$3) r',params);
+  await assert.rejects(view(buyer,rid(20)), /price_mask_unavailable/);
+  assert.equal(await used(),0);
+  // price_mask.mask_ppm with the synthetic key bytes(range(32)).
+  await db.exec('insert into housing_private.price_offsets values(1,-3824),(2,-4398),(42,3555)');
+  const paid=await view(buyer,rid(20));
+  assert.equal(paid.charged,true);
+  assert.equal(await used(),1);
+  assert.deepEqual(paid.transactions.map(t=>t.id),[42,1]);
+  const [sale,missing]=paid.transactions;
+  assert.equal(sale.unit_price,62562);
+  assert.equal(sale.sale_price,313.6511);
+  assert.equal(sale.listing_price,350.2407);
+  assert.equal(sale.listing_unit_price,sale.listing_price*10000/sale.area);
+  assert.ok(Math.abs(sale.discount_rate-(sale.sale_price/sale.listing_price-1))<1e-12);
+  assert.equal(missing.listing_price,null);
+  assert.equal(missing.discount_rate,null);
+  assert.ok(missing.sale_price<400&&missing.sale_price>396);
+  assert.ok(missing.unit_price<51000&&missing.unit_price>50490);
+  assert.deepEqual((await view(buyer,rid(20))).transactions,paid.transactions);
+  assert.equal((await view(buyer,rid(21))).error,'view_quota_exhausted');
+  assert.equal((await view(other,rid(22))).error,'community_locked');
+  assert.equal((await view(admin,rid(23))).charged,false);
+  assert.deepEqual((await view(admin,rid(23))).transactions,paid.transactions);
+  await assert.rejects(legacy(buyer), /view_session_required/);
+  await db.exec('update housing_private.paid_tokens set max_views=null');
+  assert.deepEqual((await legacy(buyer)).transactions,paid.transactions);
+  const lease=(await rpc('housing_market_begin',[admin,rid(24),key(7),{},'test',await revision(),'v2'])).lease;
+  assert.ok(lease);
+  const page=await rpc('housing_market_private_rows',[admin,lease,0,200,{history_start:'2025-09',history_end:'2026-08',area_min:10,area_max:500,rooms:'全部'}]);
+  assert.deepEqual(page.rows.map(r=>r[5]),[missing.unit_price,62066,62562]);
+  assert.equal(page.rows.at(-1)[7],sale.discount_rate);
+  await rpc('housing_market_release',[lease]);
+  assert.deepEqual((await db.query('select unit_price,sale_price,listing_price from housing_private.transactions where id=42')).rows[0],
+                   {unit_price:62340,sale_price:312.54,listing_price:349});
+  await db.exec(await load('rollback/202612310011_display_prices.sql'));
+  assert.equal(await revision(),before+2);
+  assert.equal((await legacy(buyer)).transactions[0].unit_price,62340);
+  assert.equal(await used(),1);
+});

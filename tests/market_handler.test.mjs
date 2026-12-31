@@ -43,3 +43,45 @@ test('internal compute failure never stores or charges; all parts must complete 
  assert.equal((await success.run()).status,200);assert.equal(success.urls.length,0);
  assert.deepEqual(success.calls.map(x=>x.name),['housing_market_meta','housing_market_begin','housing_market_store','housing_market_deliver']);
 });
+
+test('annual Pages file may overlap, but only the protected database supplies September 2025 and later',async()=>{
+  const {computeReportPart}=await import('../supabase/functions/market-report/handler.mjs');
+  const files=new Map();
+  async function add(name,rows){
+    const raw=JSON.stringify(rows),bytes=gzipSync(raw),path='data/history/'+name+'.json.gz';
+    files.set(path,bytes);
+    return {path,sha256:await digest(bytes),bytes:bytes.length,raw_bytes:Buffer.byteLength(raw)};
+  }
+  const manifest={
+    catalog:await add('catalog',[['甲区','甲','甲小区']]),
+    months:{'2025-08':{},'2025-09':{}},
+    years:{'2025':await add('year-2025',[
+      ['2025-08',0,80,51000,null,null,'2室'],
+      ['2025-09',0,80,52000,null,null,'2室']
+    ])}
+  };
+  const params=normalizeParams({end_month:'2025-09',window:1});
+  assert.deepEqual(historicalMonths(params,manifest),['2025-08']);
+  const result=await computeReportPart({uid:id,lease:id,params,manifest,
+    publicBase:'https://raw.githubusercontent.com/muziyongshixin/beijing-housing-dashboard/'+'a'.repeat(40)+'/docs/',
+    fetchPublic:async url=>new Response(files.get(url.split('/docs/')[1])),
+    rpc:async()=>({rows:[['2025-09','甲区','甲','甲小区',80,53000,null,null,'2室']],next_id:null})});
+  assert.equal(result.benchmark.base_price,51000);
+  assert.equal(result.benchmark.current_price,53000);
+  assert.equal(result.benchmark.current_volume,1);
+});
+
+test('Edge pins the adjusted Pages history, retaining only public months up to August 2025',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const load=async file=>JSON.parse(await readFile(new URL(file,import.meta.url),'utf8'));
+  const edge=await load('../supabase/functions/market-report/public-history-manifest.json');
+  const pages=await load('../docs/data/history/manifest.json');
+  const meta=await load('../docs/data/meta.json');
+  assert.ok(edge.price_mask?.version);
+  assert.deepEqual(edge.price_mask,meta.price_mask);
+  assert.equal(edge.source_sha256,pages.source_sha256);
+  assert.deepEqual(edge.catalog,pages.catalog);
+  assert.equal(edge.through,'2025-08-31');
+  assert.deepEqual(edge.months,Object.fromEntries(Object.entries(pages.months).filter(([m])=>m<='2025-08')));
+  assert.deepEqual(edge.years,Object.fromEntries(Object.entries(pages.years).filter(([y])=>y<='2025')));
+});

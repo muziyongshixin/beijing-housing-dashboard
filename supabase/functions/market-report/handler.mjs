@@ -58,7 +58,9 @@ export async function computeReportPart({uid,lease,params,part=null,manifest,pub
   const accumulator=createMarketAccumulator(params,communities,part);
   for(const year of new Set([...selectedMonths].map(month=>month.slice(0,4)))){
     const rows=await read(manifest.years[year]);
-    for(const row of rows)if(typeof row[0]!=='string'||row[0].slice(0,4)!==year||row[0]>'2025-08')throw Error('public_snapshot_mismatch');
+    // The UI's 2025 file also contains September–December transactions.
+    // Only selectedMonths (capped at 2025-08) may feed the accumulator.
+    for(const row of rows)if(typeof row[0]!=='string'||row[0].slice(0,4)!==year||row[0]>'2025-12')throw Error('public_snapshot_mismatch');
     accumulator.addPublic(rows,selectedMonths);
   }
   for(let after=0;;){

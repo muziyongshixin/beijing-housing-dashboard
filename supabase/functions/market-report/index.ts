@@ -7,7 +7,7 @@ async function rpc(name:string,args:unknown){
   const r=await fetch(url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(100000)});
   const body=await r.json();if(!r.ok||body?.error)throw Error(body?.error||'database_unavailable');return body;
 }
-Deno.serve(createMarketHandler({manifest,publicBase:Deno.env.get('MARKET_PUBLIC_BASE')||'',rpc,computeParts:async(args)=>{
+Deno.serve(createMarketHandler({manifest,publicBase:Deno.env.get('MARKET_PUBLIC_BASE_V2')||'',rpc,computeParts:async(args)=>{
     const runPart=async (part:string)=>{
       // A cold worker can exhaust its budget. Retry just that calculation once,
       // inside the same lease, before the single server-side charge.

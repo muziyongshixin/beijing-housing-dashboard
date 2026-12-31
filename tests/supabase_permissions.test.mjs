@@ -227,3 +227,46 @@ test('Jan 1 remains public, Jan 2 requires payment even for previously claimed c
   assert.deepEqual((await records('buyer','甲')).transactions.map(t=>t.sale_date),dates);
   assert.deepEqual((await view('buyer','甲',rid)).transactions.map(t=>t.sale_date),dates);
 });
+
+test('explorer requires verified users, separates cities and paginates only matching directory entries',async()=>{
+  await db.exec(await readFile(new URL('../supabase/migrations/202612310012_explorer.sql',import.meta.url),'utf8'));
+  const code='1234567890abcdef';
+  const bj={profile:{address:'甲地'},sales:[]};
+  const sh={profile:{address:'乙地'},sales:[['2025-07-11','两室','南','中层',80,308.73,301.74,37718,21]]};
+  const entries=Array.from({length:43},(_,n)=>['Garden '+n,'测试区','东','西',null,null,null,null,null,null]);
+  const put=(kind,city,part,body)=>db.query('insert into housing_private.explorer_v1 values($1,$2,$3,$4::jsonb)',
+    [kind,city,part,JSON.stringify(body)]);
+  await put('bj',code,0,bj);
+  await put('sh',code,0,sh);
+  // Chunks are deliberately inserted out of order. Filtering must precede
+  // pagination. The 21st result signals another page of 20.
+  await put('directory','北京',1,entries.slice(18));
+  await put('directory','北京',0,[['无关条目','测试区',null,null,'Garden'],...entries.slice(0,18)]);
+  await put('directory','上海',0,[['Garden 外地']]);
+  const get=(user,kind,city,query='',page=0,role='authenticated')=>
+    asUser(user,'select public.housing_explorer($1,$2,$3,$4) as result',[kind,city,query,page],role);
+  await assert.rejects(get('','sh',code,'',0,'anon'),/permission denied/);
+  for(const role of ['anon','authenticated']){
+    await assert.rejects(asUser('alice','select * from housing_private.explorer_v1',[],role),/permission denied/);
+  }
+  for(const user of ['unverified','anonymous']){
+    await assert.rejects(get(user,'sh',code),/verified_email_required/);
+    await assert.rejects(get(user,'directory','北京','garden'),/verified_email_required/);
+  }
+  assert.equal((await access('alice')).tier,'registered');
+  assert.deepEqual(await get('alice','bj',code),bj);
+  assert.deepEqual(await get('alice','sh',code),sh);
+  assert.deepEqual(await get('alice','sh','0000000000000000'),{profile:{},sales:[]});
+  for(const page of [0,1,2,3]){
+    const output=await get('alice','directory','北京','  gArDeN  ',page);
+    assert.deepEqual(output,entries.slice(page*20,page*20+21));
+  }
+  for(const args of [['unknown',code],['bj','short'],['directory','北京',' '],['directory','北京','a'.repeat(61)],
+      ['directory','北京','garden',-1],['directory','北京','garden',1201]]){
+    assert.equal((await get('alice',...args)).error,'invalid_parameters');
+  }
+  await assert.rejects(put('bj','0000000000000000',0,sh),/check constraint/);
+  await db.query('update housing_private.read_limits set attempts=120,window_start=now() where user_id=$1',[users.alice]);
+  assert.equal((await get('alice','sh',code)).error,'rate_limited');
+  assert.equal((await get('alice','directory','北京','Garden')).error,'rate_limited');
+});

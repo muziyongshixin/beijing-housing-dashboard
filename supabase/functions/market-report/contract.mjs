@@ -1,4 +1,4 @@
-export const ALGORITHM='market-edge-v5';
+export const ALGORITHM='market-edge-v6-adjusted';
 export function shiftMonth(month,delta){const [y,m]=month.split('-').map(Number),n=y*12+m-1+delta;return `${Math.floor(n/12)}-${String(n%12+1).padStart(2,'0')}`;}
 export function normalizeParams(input={},latest='2026-08'){
   if(!input||Array.isArray(input)||typeof input!=='object')throw Error('invalid_parameters');
@@ -28,7 +28,11 @@ export function normalizeParams(input={},latest='2026-08'){
 }
 export function historicalMonths(params,manifest){
   const trendStart=shiftMonth(params.trend_start,1-params.window);
-  return Object.keys(manifest.months).filter(m=>(m>=params.base_start&&m<=params.base_end)||(m>=params.current_start&&m<=params.current_end)||(m>=trendStart&&m<=params.end_month));
+  return Object.keys(manifest.months).filter(m => m <= '2025-08' && (
+    (m >= params.base_start && m <= params.base_end) ||
+    (m >= params.current_start && m <= params.current_end) ||
+    (m >= trendStart && m <= params.end_month)
+  ));
 }
 export async function digest(text){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',typeof text==='string'?new TextEncoder().encode(text):text)),n=>n.toString(16).padStart(2,'0')).join('');}
 export async function cacheKey(params,publicVersion,privateVersion){return digest(JSON.stringify([ALGORITHM,publicVersion,privateVersion,params]));}

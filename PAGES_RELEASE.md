@@ -1,0 +1,27 @@
+# 智慧买房网页版维护说明
+
+网页版复用小程序 1.5.1 的全国和北京宏观数据、指标逻辑、走势图、月供计算和预算模型。可复用模块在 `static/macro/miniapp/` 和 `static/explorer/`。五个入口在电脑顶部、手机底部。北京原有地图、滑动趋势、分位数筛选和付费市场报告在城市的市场分析页与小区详情下方。
+
+## 前端更新
+
+```sh
+npm ci --ignore-scripts
+npm run build:cloud
+npm run build:explorer
+python3 scripts/export_ui.py
+python3 -m http.server 18876 --bind 127.0.0.1 --directory docs
+```
+
+仅将 `docs/` 用作站点根目录，切勿在项目根或数据库目录启动静态服务器。`app.py` 的本地数据工具与 Pages 的数据路径不同。地图代理已允许本机 18876 端口。UI 资源使用内容哈希，历史数据、统计和账号服务按需加载。
+
+## 数据范围和更新顺序
+
+- 北京使用原有 Supabase 邮箱账号及 Token 次数。免费至 2026-01-01，默认完整月为 2025-12。按次查询新成交需要在详情页明确选择，查看免费历史、对比和测算均不扣次。付费市场报告在市场分析页单独请求。
+- 小区档案、上海逐套历史与全国住宅目录按已验证账号限流读取。公开站点只分发上海行情汇总、检索索引和全国城市名称。上海样本止于 2025-08-02。新报价与旧成交不可混作同一时间序列。
+- 统计解读基于界面可见样本执行。预算由用户主动保存在本机，付费或需登录才能取得的成交价仅供临时试算。微信身份、微信订单、广告、消息与模型服务没有连接网页账号。
+- 价格在导出或服务端读取时按稳定成交编号处理。同笔总价、挂牌和单价共用比例，按元舍入。原库只读，价格处理不保证匿名性，已下载的版本与历史提交仍可能保留原值。更换本地私钥或改变成交编号会破坏跨版本一致性。上海使用已核验的原始快照行号，换库时需先按稳定来源编号核对行号映射。
+- 在受信任机器上提供 `PAGES_SOURCE_DB`（核验后的完整源库）和 `PAGES_PRICE_KEY_FILE`（原有私钥文件，权限 0600）。用 `python3 scripts/export_pages_site.py --data-only` 更新北京公开快照，接着运行 `python3 scripts/audit_price_mask.py`。用 `python3 scripts/build_explorer.py "$CITY_CATALOG_PATH"` 更新两城索引和本地私有导入文件。输入目录含 `bj.sqlite3`、`sh.sqlite3` 与 `directory/`。不要把私有库、导入文件、目录压缩包、密钥或完整坐标复制进 Git。
+- 私有补充资料由 `scripts/publish_explorer.py --confirm-project "$PROJECT_REF" sh` 和 `bj` 依次导入。先确认覆盖期、主键、数据许可和权限策略。导入按键更新，删除、重排或缩小范围需要额外核对下线记录。不要并行导入两个城市。
+- 北京私有事实和日期边界的更新仍需单独处理。已安装价格视图后，增量数据应同步运行 `scripts/cloud_price_mask.py append` 并以 `verify` 核对原库和展示库。缺失映射时查询失败并回滚扣次。仅首次安装使用 `rehearse`、`install`。首次 SQL 安装脚本以已有线上函数的签名为前提。
+- 运行 `python3 scripts/cloud_price_mask.py manifest` 更新历史清单。报告公开片段的最后月份固定在 2025-08，2025-09 起由私有库按权限提供。推送后核对原始内容地址与 Git 文件哈希，设置 `MARKET_PUBLIC_BASE_V2` 为对应提交的 raw GitHub `/docs/` 路径，依次部署 `market-compute` 和 `market-report`。核对匿名、已登录、管理员、权限失效和重试场景。
+- 新数据覆盖期变化时同步更新首页口径、发布检查的固定日期和总数、云端权限及回归测试。检查 `npm run test:ui`、`npm run test:permissions`、`npm run test:pages`、`python3 -m unittest discover -s tests`、`python3 scripts/check_public_release.py`。

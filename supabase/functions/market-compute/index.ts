@@ -17,6 +17,6 @@ Deno.serve(async request=>{
     const rpc=async(name:string,args:unknown)=>{const r=await fetch(url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'},body:JSON.stringify(args)});const body=await r.json();if(!r.ok||body.error)throw Error(body.error||'database_unavailable');return body;};
     // Check the existing lease and entitlement before any substantial work.
     await rpc('housing_market_private_rows',{p_uid:uid,p_lease:lease,p_after:0,p_page_size:1,p_params:params});
-    return reply(await computeReportPart({uid,lease,params,part,manifest,publicBase:Deno.env.get('MARKET_PUBLIC_BASE')||'',rpc}));
+    return reply(await computeReportPart({uid,lease,params,part,manifest,publicBase:Deno.env.get('MARKET_PUBLIC_BASE_V2')||'',rpc}));
   }catch(error){const message=String(error?.message||'compute_unavailable');return reply({error:/^[a-z_]{3,80}$/.test(message)?message:'compute_unavailable'},400);}
 });
