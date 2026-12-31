@@ -122,6 +122,27 @@ function qualify(row,params,cityChange){
   return row;
 }
 
+// Cut only between output points. Every worker still sees every individual
+// observation in each of its sliding windows, including the full pre-roll.
+export const trendParts=['city_trend_first','city_trend_last','district_trends_first','district_trends_last'];
+export function trendWindow(params,first){
+  const split=shiftMonth(params.trend_start,24);
+  if(split>params.current_end)throw Error('invalid_trend_span');
+  return first?{...params,current_end:shiftMonth(split,-1)}:{...params,trend_start:split};
+}
+export function combineTrends(params,[first,last]){
+  const emptyFirst=trend(new Map(),trendWindow(params,true));
+  const emptyLast=trend(new Map(),trendWindow(params,false));
+  const scopes=new Set([...Object.keys(first.trends),...Object.keys(last.trends)]);
+  const entries=[...scopes].map(name=>{
+    const left=first.trends[name]??emptyFirst,right=last.trends[name]??emptyLast;
+    if(left.points.length!==emptyFirst.points.length||right.points.length!==emptyLast.points.length)
+      throw Error('incomplete_trend');
+    return [name,{points:left.points.concat(right.points)}];
+  });
+  return {trends:Object.fromEntries(entries)};
+}
+
 // Partition by community name so a complete location (including all its
 // historical and recent sales) always goes to a single worker.
 export const communityParts=['summary_communities_0','summary_communities_1','summary_communities_2'];

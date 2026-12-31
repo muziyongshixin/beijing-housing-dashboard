@@ -7,22 +7,119 @@
   let progressHandler, databaseLoading;
   const versioned = (path, version) => `${path}?v=${encodeURIComponent(version)}`;
   // All cache artifacts here contain public history only. Never cache Supabase responses.
-  async function readBytes(path, {timeout=20000, cache="force-cache", progress}={}) {
+  async function readBytes(path, {timeout=20000, cache="force-cache", progress, part}={}) {
+    let useRange=!!part;
     for (let attempt=0; attempt<2; attempt++) {
-      const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),timeout);
+      const controller=new AbortController(), abort=()=>controller.abort();
+      if(part?.signal.aborted)throw Error('数据加载超时，请重试。');
+      part?.signal.addEventListener('abort',abort);
+      const timer=setTimeout(abort,timeout);
       try {
-        const response=await fetch(path,{cache,signal:controller.signal});
+        const options={cache,signal:controller.signal};
+        if(part){
+          options.credentials='omit';
+          options.mode='same-origin';
+          if(useRange)options.headers={Range:`bytes=${part.start}-${part.end}`};
+        }
+        const response=await fetch(path,options);
+        // A server may ignore Range and return the whole file. Reuse that
+        // response directly. Only an explicit rejection needs a normal GET.
+        if(!attempt&&part?.start===0&&[400,405,416,501].includes(response.status)){
+          abort();useRange=false;continue;
+        }
         if(!response.ok)throw Error(`数据请求失败（${response.status}）`);
+        let expected=0;
+        if(part){
+          const range=response.headers.get('content-range');
+          if(response.status===200&&part.start===0&&!range)expected=part.total;
+          else if(response.status===206&&useRange&&range===`bytes ${part.start}-${part.end}/${part.total}`)expected=part.end-part.start+1;
+          else throw Error('数据分片范围不一致，请刷新后重试。');
+        }
         const reader=response.body?.getReader(), chunks=[];let loaded=0;
-        const total=Number(response.headers.get('content-length'));
-        if(!reader)return new Uint8Array(await response.arrayBuffer());
-        while(true){const {done,value}=await reader.read();if(done)break;chunks.push(value);loaded+=value.length;progress?.(loaded,total);}
+        const total=expected||Number(response.headers.get('content-length'));
+        if(!reader){
+          const bytes=new Uint8Array(await response.arrayBuffer());
+          if(expected&&bytes.length!==expected)throw Error('数据长度不一致，请重试。');
+          return bytes;
+        }
+        while(true){
+          const {done,value}=await reader.read();if(done)break;
+          loaded+=value.length;
+          if(expected&&loaded>expected)throw Error('数据长度不一致，请重试。');
+          chunks.push(value);
+          if(!part||expected===part.total)progress?.(loaded,total);
+        }
+        if(expected&&loaded!==expected)throw Error('数据长度不一致，请重试。');
         const bytes=new Uint8Array(loaded);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}return bytes;
       } catch(error) {
-        if(attempt)throw Error(error.name==='AbortError'?'数据加载超时，请重试；小区查询和默认概览无需完整数据库。':error.message);
+        abort();
+        if(attempt||part?.signal.aborted)throw Error(error.name==='AbortError'?'数据加载超时，请重试；小区查询和默认概览无需完整数据库。':error.message);
         progressHandler?.('网络较慢，正在重试数据请求…');
-      } finally {clearTimeout(timer);}
+      } finally {clearTimeout(timer);part?.signal.removeEventListener('abort',abort);}
     }
+  }
+
+  const blockSize=512*1024;
+  async function downloadDatabase(path,total,progress) {
+    const batch=new AbortController(),timer=setTimeout(()=>batch.abort(),180000);
+    const read=start=>readBytes(path,{
+      cache:'no-store',timeout:start===0?90000:30000,progress,
+      part:{start,end:Math.min(start+blockSize,total)-1,total,signal:batch.signal},
+    });
+    try {
+      const first=await read(0);
+      if(first.length===total)return first;
+      const bytes=new Uint8Array(total);
+      bytes.set(first);
+      let next=first.length,loaded=first.length;
+      progress(loaded,total);
+      async function worker(){
+        while(next<total){
+          const start=next;next+=blockSize;
+          const chunk=await read(start);
+          bytes.set(chunk,start);loaded+=chunk.length;
+          progress(loaded,total);
+        }
+      }
+      await Promise.all(Array.from({length:Math.min(6,Math.ceil((total-next)/blockSize))},worker));
+      return bytes;
+    } finally {clearTimeout(timer);batch.abort();}
+  }
+
+  async function databaseBytes(ref,compressed,progress) {
+    const path=versioned(ref.path,ref.sha256);
+    // Cache only the audited public gzip. Plain SQLite, offline builders and
+    // older browsers without Web Crypto retain the original single GET.
+    if(!compressed||!self.crypto?.subtle||ref.bytes<=blockSize)
+      return readBytes(path,{timeout:90000,progress});
+    if(ref.path!=='data/transactions.sqlite3.gz'||!Number.isSafeInteger(ref.bytes)||!/^([a-f0-9]{64})$/.test(ref.sha256))
+      throw Error('公开数据库版本信息无效。');
+    const valid=async bytes=>{
+      if(bytes.length!==ref.bytes)return false;
+      const digest=await self.crypto.subtle.digest('SHA-256',bytes);
+      return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')===ref.sha256;
+    };
+    let cache;
+    try {
+      cache=await self.caches?.open('beijing-housing-public-sqlite-v1');
+      const saved=await cache?.match(path);
+      if(saved){
+        const bytes=new Uint8Array(await saved.arrayBuffer());
+        if(await valid(bytes))return bytes;
+        await cache.delete(path);
+      }
+    } catch {} // Private browsing and quota limits can disable CacheStorage.
+    const bytes=await downloadDatabase(path,ref.bytes,progress);
+    if(!await valid(bytes))throw Error('公开数据库校验失败，请刷新后重试。');
+    if(cache)try {
+      const url=new URL(path,self.location.href);
+      await cache.put(path,new Response(bytes));
+      for(const old of await cache.keys()){
+        const previous=new URL(old.url);
+        if(previous.origin===url.origin&&previous.pathname===url.pathname&&previous.href!==url.href)await cache.delete(old);
+      }
+    } catch {} // Storage is optional. Never substitute unverified data.
+    return bytes;
   }
   async function unpack(bytes) {
     if(bytes[0]===31&&bytes[1]===139){
@@ -198,7 +295,7 @@
       const SQL=await initSqlJs({locateFile:file=>`vendor/${file}`});
       const compressed=typeof DecompressionStream!=='undefined'&&meta.pages.database_gzip;
       const ref=compressed||{path:meta.pages.database,sha256:meta.pages.database_sha256};
-      const bytes=await unpack(await readBytes(versioned(ref.path,ref.sha256),{timeout:90000,progress:(loaded,total)=>progressHandler?.(`正在准备自定义计算数据 ${total?Math.round(loaded/total*100)+'%':(loaded/1048576).toFixed(1)+' MB'} · 仅首次需要`)}));
+      const bytes=await unpack(await databaseBytes(ref,compressed,(loaded,total)=>progressHandler?.(`正在准备自定义计算数据 ${total?Math.round(loaded/total*100)+'%':(loaded/1048576).toFixed(1)+' MB'} · 仅首次需要`)));
       const candidate=new SQL.Database(bytes);
       const [[count,last]]=candidate.exec('SELECT COUNT(*),MAX(sale_date) FROM transactions')[0].values;
       if(count!==meta.cleaning.kept_rows||dateText(last)!==meta.date_max){candidate.close();throw Error('数据版本不一致，请刷新页面重试。');}

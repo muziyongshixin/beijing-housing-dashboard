@@ -1,4 +1,4 @@
-import {assembleReport,communityParts,combineCommunities} from './compute.mjs';
+import {assembleReport,communityParts,combineCommunities,combineTrends} from './compute.mjs';
 import {shiftMonth} from './contract.mjs';
 import {createMarketHandler} from './handler.mjs';
 import manifest from './public-history-manifest.json' with {type:'json'};
@@ -26,10 +26,14 @@ Deno.serve(createMarketHandler({manifest,publicBase:Deno.env.get('MARKET_PUBLIC_
     };
     const {params}=args;
     const large=params.window>=18||shiftMonth(params.base_start,24)<=params.base_end;
+    const split=params.window>=12&&shiftMonth(params.trend_start,24)<=params.current_end;
+    const runTrend=(part:string)=>split?
+      Promise.all([runPart(part+'_first'),runPart(part+'_last')]).then(pair=>combineTrends(params,pair)):
+      runPart(part);
     const parts=await Promise.all([
       runPart('summary_global'),
       large?Promise.all(communityParts.map(runPart)).then(combineCommunities):runPart('summary_communities'),
-      runPart('city_trend'),runPart('district_trends')
+      runTrend('city_trend'),runTrend('district_trends')
     ]);
     return assembleReport(parts);
   },

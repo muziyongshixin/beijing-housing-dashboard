@@ -121,3 +121,36 @@ test('trend workers skip custom baseline files and preserve empty district serie
   assert.ok(report.trends['旧区'].points.every(p=>p.price===null&&p.window_volume===0));
   assert.equal(report.trends['新区'].points[0].price,41000);
 });
+
+test('split trends retain pre-roll and exact medians across the join and the public/private boundary', async () => {
+  const {computeReportPart}=await import('../supabase/functions/market-report/handler.mjs');
+  const {combineTrends,trendParts}=await import('../supabase/functions/market-report/compute.mjs');
+  const files=new Map(),catalog=[['甲区','甲','旧'],['乙区','乙','跨期']];
+  const privateRows=[['2025-09','乙区','乙','跨期',80,41000,25,0,'2室'],['2026-11','丙区','丙','新',70,42000,null,null,'1室']];
+  async function add(name,rows){
+    const raw=JSON.stringify(rows),bytes=gzipSync(raw),path='data/history/'+name+'.json.gz';
+    files.set(path,bytes);
+    return {path,sha256:await digest(bytes),bytes:bytes.length,raw_bytes:Buffer.byteLength(raw)};
+  }
+  const manifest={catalog:await add('catalog',catalog),months:{},years:{}};
+  for(const month of ['2021-01','2023-01','2024-11','2025-08']){
+    const year=month.slice(0,4);
+    manifest.months[month]={};
+    manifest.years[year]=await add('year-'+year,[[month,year==='2021'?0:1,85,Number(year)*10,9,0,'2室']]);
+  }
+  for(const metric of ['median','mean','p30']){
+    const params=normalizeParams({window:24,compare:'yoy',metric},'2026-11');
+    const run=part=>computeReportPart({uid:id,lease:id,params,manifest,part,
+      publicBase:'https://raw.githubusercontent.com/muziyongshixin/beijing-housing-dashboard/'+'a'.repeat(40)+'/docs/',
+      fetchPublic:async url=>new Response(files.get(url.split('/docs/')[1])),
+      rpc:async(name,args)=>{
+        assert.ok(!part.endsWith('_first'));
+        assert.equal(args.p_params,params);
+        return {rows:privateRows,next_id:null};
+      }});
+    for(const scope of ['city_trend','district_trends']){
+      const chunks=await Promise.all(trendParts.filter(p=>p.startsWith(scope)).map(run));
+      assert.deepEqual(combineTrends(params,chunks),await run(scope));
+    }
+  }
+});

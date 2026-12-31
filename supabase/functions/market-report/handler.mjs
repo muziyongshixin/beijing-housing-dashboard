@@ -1,5 +1,5 @@
 import {ALGORITHM,normalizeParams,historicalMonths,cacheKey,digest,shiftMonth} from './contract.mjs';
-import {createMarketAccumulator} from './compute.mjs';
+import {createMarketAccumulator,trendWindow,trendParts} from './compute.mjs';
 const ORIGINS=new Set(['https://liyongzhi.xyz','https://muziyongshixin.github.io','http://127.0.0.1:18876','http://127.0.0.1:18881']);
 export function createMarketHandler({authenticate,rpc,manifest,publicBase,fetchPublic=fetch,delay=ms=>new Promise(r=>setTimeout(r,ms)),computeParts=null}){
   return async request=>{
@@ -58,15 +58,18 @@ export async function computeReportPart({uid,lease,params,part=null,manifest,pub
   // Trend workers need the 48 displayed months plus pre-roll, regardless of
   // how far back a custom comparison starts. Summary workers need only the
   // two actual comparison windows. The unsplit path still reads their union.
+  const split=trendParts.includes(part);
+  const windowParams=split?trendWindow(params,part.endsWith('_first')):params;
+  if(split)part=part.slice(0,part.lastIndexOf('_'));
   const trendOnly=part==='city_trend'||part==='district_trends';
-  const trendStart=shiftMonth(params.trend_start,1-params.window);
+  const trendStart=shiftMonth(windowParams.trend_start,1-params.window);
   const selectedMonths=new Set(historicalMonths(params,manifest).filter(month=>{
-    if(trendOnly)return month>=trendStart&&month<=params.current_end;
+    if(trendOnly)return month>=trendStart&&month<=windowParams.current_end;
     return !part?.startsWith('summary')||
       (month>=params.current_start&&month<=params.current_end)||
       (month>=params.base_start&&month<=params.base_end);
   }));
-  const accumulator=createMarketAccumulator(params,communities,part);
+  const accumulator=createMarketAccumulator(windowParams,communities,part);
   for(const year of new Set([...selectedMonths].map(month=>month.slice(0,4)))){
     const rows=await read(manifest.years[year]);
     // The UI's 2025 file also contains September–December transactions.
@@ -74,6 +77,9 @@ export async function computeReportPart({uid,lease,params,part=null,manifest,pub
     for(const row of rows)if(typeof row[0]!=='string'||row[0].slice(0,4)!==year||row[0]>'2025-12')throw Error('public_snapshot_mismatch');
     accumulator.addPublic(rows,selectedMonths);
   }
+  // The worker already authorized the lease. A historical-only slice
+  // precedes the first private fact and needs no additional RPC pages.
+  if(split&&windowParams.current_end<='2025-08')return accumulator.finish();
   for(let after=0;;){
     const page=await rpc('housing_market_private_rows',{p_uid:uid,p_lease:lease,p_after:after,p_page_size:5000,p_params:params});
     if(page.error)throw Error(page.error);accumulator.addPrivate(page.rows);if(!page.next_id)break;after=page.next_id;

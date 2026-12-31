@@ -7,7 +7,7 @@
     pending.clear();
   };
   function start(){
-    try{worker=new Worker('./pages-worker.js?v=f62f957deba16b34');}catch(e){fail(new Error('后台计算无法启动，请使用现代浏览器并通过 HTTP(S) 打开页面。'));return;}
+    try{worker=new Worker('./pages-worker.js?v=0768221ae8c693a8');}catch(e){fail(new Error('后台计算无法启动，请使用现代浏览器并通过 HTTP(S) 打开页面。'));return;}
     const active=worker;
     worker.onmessage=({data:r})=>{
       if(active!==worker)return;
