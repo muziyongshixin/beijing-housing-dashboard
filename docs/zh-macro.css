@@ -234,3 +234,26 @@
 .zh-macro.zm-beijing .zm-group button{flex:1;border-radius:9px;border-bottom:0}
 .zh-macro .zm-switch.zm-metric button[aria-pressed=true]{background:#76e7cd;color:#082e30;font-weight:720}
 .zh-macro .zm-metrics .zm-metric[aria-pressed=true]{box-shadow:inset 4px 0 #006c64;background:#d7f2eb}
+
+/* Keep the reporting period next to the series it applies to. */
+.zm-coverage { gap: 6px; padding: 0 .2em; }
+.zm-coverage strong { font-size: .99em; }
+.zm-housing { background: #e4eaee; border-radius: 11px; padding: 3px; gap: 2px; }
+.zm-housing button { padding: 0 clamp(9px, 1.6cqw, 20px); min-height: 34px; border-radius: 9px; }
+.zm-housing button[aria-pressed=true] { background: #006c64; color: white; box-shadow: 0 2px 5px #00504830; }
+.zm-marriages { margin-top: 14px; padding: 1em; }
+.zm-marriages .zm-row { gap: .4em; }
+.zm-marriages .zm-row strong { font-size: 1em; }
+.zm-marriages .zm-row span { font-size: .8em; }
+.zm-marriages > div+div { display: flex; margin: .8em -4px 0; }
+.zm-marriages a { flex: 1; display: block; padding: .55em .35em; margin: 0 4px; border-radius: .75em; background: #edf8f6; text-align: center; }
+.zm-marriages small { display: block; font-size: .8em; margin-bottom: 2px; }
+.zm-marriages b { white-space: nowrap; }
+.zm-marriages a span { font-size: .8em; }
+@container zh-macro (max-width: 380px) {
+  .zm-beijing .zm-steps button { width: 20px; }
+  .zm-beijing .zm-stamp { white-space: nowrap; }
+  .zm-beijing .zm-figure-label { font-size: .88em; }
+  .zm-beijing .zm-list-period { font-size: .8em; }
+  .zm-marriages { padding: .9em .8em; }
+}

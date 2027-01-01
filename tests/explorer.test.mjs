@@ -90,14 +90,23 @@ test('上海公开榜单可查，匿名浏览不能读取单套成交', async t 
 
 const admin = { tier:'admin', is_admin:true, email:'test@example.invalid', unlimited_views:true }
 const basic = { tier:'registered', email:admin.email }
-function signedFixture(){
-  const d=JSON.parse(gunzipSync(asset('data/bj-city.json.gz')))
+function signedFixture(homes=false){
+  const d=JSON.parse(gunzipSync(asset(homes?'data/bj-explorer.json.gz':'data/bj-city.json.gz')))
+  if(homes)d.homes=d.homes.sort((a,b)=>b[7][0]-a[7][0]).slice(0,3)
   d.end='2026-10'
   d.last='2026-11-09'
   d.windows[1]=['2025-11','2026-10',12]
   d.regions['全市'].months['2026-10']=[58127,68000,500,550,4,40,28,10]
   d.regions['全市'].months['2026-11']=[57800,68100,502,558,3,41,26,5]
-  return {through:d.last,snapshot:gzipSync(JSON.stringify(d)).toString('base64')}
+  return {through:d.last,revision:7,snapshot:gzipSync(JSON.stringify(d)).toString('base64')}
+}
+function meteredRpc(name,args){
+  if(name==='housing_explorer')return {profile:{}}
+  assert.equal(name,'housing_bj_summary')
+  if(args.p_section==='trend')return {through:'2026-11-09',revision:7,new_count:6,
+    months:{'2026-10':[53300,56300,380,400,4,20,56,5],'2026-11':[null,null,null,null,null,null,null,1]}}
+  assert.ok(['city','homes'].includes(args.p_section))
+  return signedFixture(args.p_section==='homes')
 }
 
 test('同邮箱从免费切换管理员时重新加载城市，降级后清除曲线与内存数据',async t=>{
@@ -141,12 +150,18 @@ test('退出后到达的旧请求不可覆盖免费界面，按次会员浏览�
   finish(signedFixture())
   await tick()
   assert.match(select('.z-change').textContent,/2025-12/)
+  const reads=[]
+  w.cloud.rpc=async(name,args)=>{reads.push([name,args.p_section]);return meteredRpc(name,args)}
   w.Zh.accountChanged({...basic,tier:'paid',expires_at:new Date(Date.now()+60000).toISOString(),unlimited_views:false,remaining_views:3})
   await wait('.z-pass.is-member')
+  assert.match(select('.z-change').textContent,/2026-10/)
+  assert.match(select('.z-pass').textContent,/行情不扣次/)
   assert.equal(select('.z-account').textContent,'会员中心')
   tab(2)
   await wait('[data-home]')
   assert.match(select('.z-pass').textContent,/剩余 3 次/)
+  assert.match(select('.z-pass').textContent,/2026 年 10 月/)
+  assert.deepEqual(reads,[['housing_bj_summary','city'],['housing_bj_summary','homes']])
   assert.equal(calls,1)
 })
 
@@ -176,7 +191,7 @@ async function selectPair(t){
 test('AI preview links to signup, authenticated comparison uses the visible period and declines late reports after logout',async t=>{
   const {w,select,wait}=await selectPair(t)
   let calls=0,finish,stopped
-  w.cloud={communityInsight:async(query,signal)=>{
+  w.cloud={rpc:meteredRpc,communityInsight:async(query,signal)=>{
     calls++
     stopped=signal
     assert.equal(query.scope,'bj-history')
@@ -206,7 +221,7 @@ test('AI preview links to signup, authenticated comparison uses the visible peri
 test('AI comparison maps labels by response id, escapes text and shows statistics during fallback',async t=>{
   const {w,select,wait}=await selectPair(t)
   let status='ready'
-  w.cloud={communityInsight:async q=>({status,scope:q.scope,period:q.period,facts:q.ids.slice().reverse().map(id=>({id,m:[30,10,45000,2.3,4,70]})),
+  w.cloud={rpc:meteredRpc,communityInsight:async q=>({status,scope:q.scope,period:q.period,facts:q.ids.slice().reverse().map(id=>({id,m:[30,10,45000,2.3,4,70]})),
     advice:status==='ready'?{focus:'首尾单价',finding:'<img src=x>',risk:'风险',next:'复核'}:null,
     model:'demo',created:'2026-11-15',cached:true,admin:false})}
   w.Zh.accountChanged({...basic,tier:'paid',expires_at:new Date(Date.now()+60000).toISOString(),unlimited_views:false,remaining_views:2})
@@ -240,12 +255,12 @@ test('an authorized home keeps the buyer checks when the model is unavailable. Q
   const trend={dates:['2024-01','2024-12','2025-01','2025-12'],a:[0,null],b:[6,50000]}
   w.state={amapConfig:{configured:true}}
   w.currentSelection=null
-  w.cloud={rpc:async()=>({profile:{}}),communityInsight:async q=>{
+  w.cloud={rpc:meteredRpc,communityInsight:async q=>{
     calls.push(q)
     return {status:'unavailable',scope:'bj-history',period:1,facts:[{id,m:[6,6,50000,0,10,46,90,null,null,
       {trend,excluded:0,last:'2025-06-01'},[]]}]}
   }}
-  w.Zh.accountChanged({...basic,tier:'paid',expires_at:new Date(Date.now()+60000).toISOString(),remaining_views:1})
+  w.Zh.accountChanged({...basic,tier:'paid',expires_at:new Date(Date.now()+60000).toISOString(),unlimited_views:false,remaining_views:1})
   await wait('.z-pass.is-member')
   w.Zh.beginDetail({district,business_area,community})
   await w.Zh.renderDetail({transactions:sales},false)
@@ -275,4 +290,73 @@ test('an authorized home keeps the buyer checks when the model is unavailable. Q
   w.Zh.accountChanged({tier:'free'})
   assert.equal(select('#zAiDialog'),null)
   assert.doesNotMatch(w.document.body.textContent,/512.87|500.21/)
+})
+
+test('按次会员打开小区就能看到最新月度汇总，历史、对比和退出不触发明细扣次',async t=>{
+  const {w,select,tab,wait}=site(t,'#homes')
+  const calls=[]
+  w.cloud={rpc:async(name,args)=>{calls.push([name,args.p_section]);return meteredRpc(name,args)}}
+  w.state={amapConfig:{configured:true}}
+  const member={...basic,tier:'paid',unlimited_views:false,remaining_views:999,expires_at:new Date(Date.now()+60000).toISOString()}
+  w.Zh.accountChanged(member)
+  await wait('.z-pass.is-member')
+  const catalog=JSON.parse(gunzipSync(asset('data/bj-explorer.json.gz')))
+  const [id,district,business_area,community]=catalog.homes.find(x=>x[0]===select('[data-home]').dataset.home)
+  const old={transactions:[{unit_price:60000,area:80,layout:'2室1厅',sale_price:480,sale_date:'2025-11-28'}]}
+  w.currentSelection={district,business_area,community}
+  w.Zh.beginDetail(w.currentSelection)
+  await w.Zh.renderDetail(old,false)
+  assert.match(select('#zOverview').textContent,/2026-11/)
+  assert.match(select('#zOverview').textContent,/53,300/)
+  assert.match(select('#zhDetail [data-at]').textContent,/2026.10/)
+  assert.match(select('#zhDetail .z-pass').textContent,/新增 6 笔.*剩余 999 次.*1 次/)
+  assert.ok(!select('#zRecords'))
+  select('[data-action="history"]').click()
+  assert.match(select('#zRecords').textContent,/25.11.28/)
+  assert.match(select('#zhDetail [data-at]').textContent,/2025.12/)
+  select('[data-action="history"]').click()
+  assert.ok(select('#zOverview'))
+  w.closeCommunityView=()=>{w.currentSelection=null;w.Zh.clearDetail()}
+  w.DashboardData={communityDetail:async()=>old}
+  select('#zhDetail [data-add]').click()
+  tab(2)
+  await wait('#zResults [data-home]')
+  select('#zResults [data-add]:not([data-add="'+id+'"])').click()
+  tab(3)
+  await wait('#zCompare canvas')
+  assert.match(select('#zCompare').textContent,/2026-10.*已含最新完整月/)
+  assert.match(select('#zCompare .z-plot').textContent,/53,300/)
+  assert.equal(calls.filter(([,type])=>type==='trend').length,3)
+  assert.ok(calls.every(([name])=>['housing_explorer','housing_bj_summary'].includes(name)))
+  tab(1)
+  await wait('.z-change')
+  w.Zh.accountChanged({...member,remaining_views:0})
+  await wait('.z-pass.is-offer')
+  assert.match(select('.z-change').textContent,/2025-12/)
+  assert.doesNotMatch(select('#zhPage').textContent,/58,127|53,300/)
+})
+
+test('最后一次已购明细不依赖重新下载公开索引，返回后不保留会员行情',async t=>{
+  const {w,select,tab,wait,seen}=site(t)
+  w.cloud={rpc:meteredRpc}
+  w.state={amapConfig:{configured:true}}
+  const member={...basic,tier:'paid',unlimited_views:false,remaining_views:1,expires_at:new Date(Date.now()+60000).toISOString()}
+  w.Zh.accountChanged(member)
+  tab(2)
+  await wait('#zResults [data-home]')
+  const catalog=JSON.parse(gunzipSync(asset('data/bj-explorer.json.gz')))
+  const [,district,business_area,community]=catalog.homes.find(x=>x[0]===select('[data-home]').dataset.home)
+  w.currentSelection={district,business_area,community}
+  w.Zh.beginDetail(w.currentSelection)
+  w.privateVisible=true
+  w.Zh.accountChanged({...member,remaining_views:0})
+  await w.Zh.renderDetail({transactions:[{unit_price:52000,area:80,layout:'2室1厅',sale_price:416,sale_date:'2026-10-15'}]},true)
+  assert.match(select('#zRecords').textContent,/26.10.15/)
+  assert.deepEqual(seen,[])
+  w.closeCommunityView=()=>{w.currentSelection=null;w.privateVisible=false;w.Zh.clearDetail()}
+  tab(1)
+  await wait('.z-pass.is-offer')
+  assert.match(select('.z-change').textContent,/2025-12/)
+  assert.deepEqual(seen,['./data/bj-city.json.gz'])
+  assert.ok(!select('#zRecords'))
 })

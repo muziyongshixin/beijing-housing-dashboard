@@ -297,3 +297,49 @@ test('current Beijing index and automatic detail require non-metered access, fai
   await db.exec('update housing_private.super_admins set enabled=true; update housing_private.market_dataset set revision=5')
   assert.equal((await get('admin')).error,'snapshot_unavailable')
 })
+
+test('metered Beijing members get only current aggregates for free, with per-field minimums and no quota changes', async()=>{
+  // Use a deliberately different display price so querying the source by accident fails.
+  await db.exec(`
+    update housing_private.market_dataset set revision=4;
+    create view housing_private.display_transactions as
+      select community_id,sale_date,area,unit_price+100 as unit_price,sale_price,listing_price,cycle_days
+        from housing_private.transactions;
+    insert into housing_private.transactions(id,community_id,sale_date,area,unit_price,sale_price,listing_price)
+      values (8,1,'2026-01-25',80,44000,352,370),
+             (9,1,'2026-11-10',80,46000,368,380);
+  `)
+  await db.exec(await readFile(new URL('../supabase/migrations/202701010016_bj_member_summary.sql',import.meta.url),'utf8'))
+  const read=(name,section='city',role='authenticated',area='测试商圈')=>asUser(name,
+    "select public.housing_bj_summary($1,'测试区',$2,'甲') as result",[section,area],role)
+  const receipts=async()=> (await db.query('select count(*) as n from housing_private.view_receipts')).rows[0].n
+  const before=await receipts()
+  await assert.rejects(read('','city','anon'),/permission denied/)
+  for (const name of ['unverified','anonymous']) await assert.rejects(read(name),/verified_email_required/)
+  for (const kind of ['city','homes','trend']) await assert.rejects(read('alice',kind),/membership_required/)
+  for (const name of ['buyer','admin']){
+    assert.equal((await read(name)).through,'2026-11-09')
+    assert.equal((await read(name,'homes')).revision,4)
+    assert.equal((await read(name,'home')).error,'invalid_parameters')
+    const r=await read(name,'trend')
+    assert.deepEqual(Object.keys(r).sort(),['months','new_count','revision','through'])
+    assert.equal(r.new_count,3)
+    assert.deepEqual(r.months['2026-01'],[39100,null,312,null,null,null,null,3])
+    assert.deepEqual(r.months['2026-08'],[null,null,null,null,null,null,null,1])
+    assert.deepEqual((await read(name,'trend','authenticated','其他商圈')).months,{})
+  }
+  assert.equal(await receipts(),before)
+  assert.equal((await access('buyer')).remaining_views,2)
+  await assert.rejects(records('buyer','甲'),/view_session_required/)
+  await db.exec('update housing_private.market_dataset set revision=5')
+  for (const kind of ['city','homes','trend']) assert.equal((await read('buyer',kind)).error,'snapshot_unavailable')
+  await db.exec('update housing_private.market_dataset set revision=4')
+  await db.query("update housing_private.read_limits set attempts=120,window_start=now() where user_id=$1",[users.buyer])
+  assert.equal((await read('buyer','trend')).error,'rate_limited')
+  await db.query('update housing_private.paid_tokens set max_views=used_views where redeemed_by=$1',[users.buyer])
+  await assert.rejects(read('buyer','homes'),/membership_required/)
+  await db.query('update housing_private.paid_tokens set max_views=used_views+1,revoked_at=now() where redeemed_by=$1',[users.buyer])
+  await assert.rejects(read('buyer','trend'),/membership_required/)
+  await db.query("update housing_private.paid_tokens set revoked_at=null,redeemed_at=now()-interval '31 days',expires_at=now()-interval '1 day' where redeemed_by=$1",[users.buyer])
+  await assert.rejects(read('buyer'),/membership_required/)
+})

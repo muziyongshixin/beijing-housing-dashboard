@@ -23,13 +23,13 @@ export function byMonth(rows){
 const axes=[[0,1],[2,3],[4],[7],[6],[5]]
 let observer
 export function releasePlot(){observer?.disconnect()}
-export function plot(host,items,start,end,{compare=false,partial=false,onMonth}={}){
+export function plot(host,items,start,end,{compare=false,partial=false,onMonth,volume=false}={}){
   releasePlot()
   const names=compare?labels:['单价','总价','议价率','成交量','周期','议价额']
   const colors=['#69e6c4','#ffc181','#c5afff']
   const months=[]
   for(let m=start;m<=end;m=monthShift(m,1))months.push(m)
-  let metric=0,index=months.length-1-(partial?1:0), graph
+  let metric=volume?(compare?7:3):0,index=months.length-1-(partial?1:0), graph
   const draw=()=>{
     const canvas=host.querySelector('canvas')
     if(canvas?.clientWidth)paint(canvas,canvas.clientWidth,canvas.clientHeight,window.devicePixelRatio,graph,index)
@@ -39,7 +39,7 @@ export function plot(host,items,start,end,{compare=false,partial=false,onMonth}=
     const pt=focus(graph,index)
     host.querySelector('[data-at]').textContent=pt.stamp+(pt.incomplete?' · 部分月':'')
     host.querySelector('.z-values').innerHTML=pt.legend.map(x=>`<div><div class="z-value-title"><i style="background:${x.color}"></i>${esc(x.name)}</div>
-      <b>${x.value}</b><small>${esc(graph.unit)}</small><p>同比 <strong>${x.change.yoy}</strong>　环比 <strong>${x.change.mom}</strong></p></div>`).join('')
+      <b>${x.value}</b><small>${esc(graph.unit)}</small><p><span>同比 <strong>${x.change.yoy}</strong></span> <span>环比 <strong>${x.change.mom}</strong></span></p></div>`).join('')
     host.querySelector('[data-prev]').disabled=index===0
     host.querySelector('[data-next]').disabled=index===months.length-1
     draw()

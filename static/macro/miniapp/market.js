@@ -111,7 +111,7 @@ function focus(g, i) {
     index,
     refId:g.refIds?.[index]||'',
     sourceYear:g.labels[index].slice(0,4),
-    stamp: g.labels[index].replace('-', '.') + (g.annual ? ' 年' : ''),
+    stamp: g.stamps?.[index] || g.labels[index].replace('-', '.') + (g.annual ? ' 年' : ''),
     incomplete: !!((g.partial && index === g.labels.length - 1) || (g.firstPartial && index === 0)),
     legend: g.series.map((s) => ({
       name: s.name,

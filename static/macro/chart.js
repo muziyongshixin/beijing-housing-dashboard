@@ -8,7 +8,7 @@ function spark({ labels, bar, series }) {
   let line = '', marks = '';
   data.forEach((v, i) => {
     if (!Number.isFinite(v)) return;
-    const x = (i * 59 / (labels.length - 1)) + 2;
+    const x = labels.length === 1 ? 32 : (i * 59 / (labels.length - 1)) + 2;
     const y = 24 - (v - min) * 22 / range;
     if (bar) {
       marks += `<rect x="${x - 2}" y="${y}" width="4.2" height="${24 - y}" rx="1" fill="#299989"/>`;

@@ -75,13 +75,13 @@ function paint(canvas, width, height, dpr, graph, index) {
     ctx.stroke();
   }
   ctx.textBaseline = 'alphabetic';
-  const steps = w < 175 ? 2 : 3;
+  const steps = Math.max(1,Math.min(labels.length-1,w < 175 ? 2 : 3));
   for (let j = 0; j <= steps; j++) {
     if (graph.isSparse && j !== 0 && j !== steps) continue;
     const i = Math.round(((labels.length - 1) * j) / steps);
     ctx.textAlign = j === 0 ? 'left' : j === steps ? 'right' : 'center';
     ctx.fillText(
-      graph.annual ? labels[i] : labels[i].slice(2).replace('-', '.'),
+      graph.tickLabels?.[i] || (graph.annual ? labels[i] : labels[i].slice(2).replace('-', '.')),
       j === 0 ? left : j === steps ? width - right : x(i),
       height - 3,
     );

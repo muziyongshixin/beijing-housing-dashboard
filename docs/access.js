@@ -67,7 +67,7 @@ function renderAccess(){if(accessState.tier==='paid'&&!paidActive())accessState=
   $('accountTitle').textContent=admin?'超级管理员':logged?'我的账号与会员':'邮箱登录';
   $('adminLink').hidden=!admin;
   if(admin){$('accessTier').textContent='超级管理员';$('accessHeadline').textContent='所有小区新旧成交 · 免码查看';$('accessDescription').textContent='管理员查询不消耗付费查看次数。';$('accessActionHint').textContent='管理权限由服务器核验';$('accountQuota').textContent='超级管理员 · 自动显示最新行情和逐套成交，查询不扣次数。';}
-  else if(paid){const quota=accessState.unlimited_views===false?`剩余 ${accessState.remaining_views||0} 次`:'不限次数';$('accessHeadline').textContent=`最新小区成交已解锁 · ${quota}`;$('accountQuota').textContent=`北京成交会员 · ${quota}。${accessState.unlimited_views===true?'可查看最新行情、成交和报告，不限次数。':'成功查询小区新成交或完整最新报告各扣 1 次，已加载报告内筛选不扣次。'}`;}
+  else if(paid){const quota=accessState.unlimited_views===false?`剩余 ${accessState.remaining_views||0} 次`:'不限次数';$('accessHeadline').textContent=`北京成交会员 · ${quota}`;$('accountQuota').textContent=`北京成交会员 · ${quota}。${accessState.unlimited_views===true?'可查看最新行情、成交和报告，不限次数。':Number(accessState.remaining_views)>0?'最新行情、榜单和走势不扣次。主动查询小区最新逐套成交或完整市场报告，成功后各扣 1 次。':'次数已用完，续费后可继续查看最新成交。'}`;}
   $('unlockSubmit').disabled=!logged;document.querySelectorAll('#communityDetail .paid-placeholder').forEach(e=>e.hidden=privateVisible);
   $('latestMarketButton').hidden=false;$('freeMarketButton').hidden=false;
   $('latestMarketButton').textContent=marketLoading?'正在查询最新报告…':automaticAccess()?'查看最新报告 · 不扣次':paid?'查看最新报告 · 1 次':'会员查看最新报告';$('latestMarketButton').disabled=marketLoading;

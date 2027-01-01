@@ -1,5 +1,5 @@
 import '../public-download.js'
-import {memberIndexes,membership,unmetered} from './member'
+import {memberIndexes,membership,metered,unmetered} from './member'
 import {review} from './review'
 import {analysisPanel,insightButton} from './insight'
 import {esc,fmt,pct,plot,seg,periods,monthShift,byMonth,releasePlot} from './trend'
@@ -20,7 +20,7 @@ function start(){
  const places={bj:'北京',sh:'上海'}, cache={}, compare={bj:[[],[]],sh:[[],[]]}
  let city=params.get('city')==='sh'?'sh':'bj', tab=0, sub='', district='全市', period=1, mode=0, board=0, side=0, top=20, filter='', query='', limit=30, compareMode=0, personal=0, sort=0, regionSort=0, regionReverse=false
  let session='',hadUnlimited=false,data, selection, sales=[], paid=false, user=accessState, prior=0, dispose, toastTimeout, revision=0, searchVersion=0
- let room='',size='',order=0,month='',profile={}
+ let room='',size='',order=0,month='',profile={},overview=null,showHistory=false,hadMetered=false
  const get=(k)=>{try{return JSON.parse(localStorage.getItem('zh-web-'+k))||[]}catch{return []}}
  const save=(k,v)=>{try{localStorage.setItem('zh-web-'+k,JSON.stringify(v))}catch{toast('浏览器无法保存，请检查隐私设置')}}
  const favorites=()=>get(city+'-favorites'), recent=()=>get(city+'-recent')
@@ -29,8 +29,9 @@ function start(){
    load:(query,signal)=>cloud.communityInsight(query,signal)})
  const memberCache=memberIndexes((...args)=>cloud.rpc(...args))
  const full=()=>city==='bj'&&unmetered(user)
+ const summaries=()=>city==='bj'&&(unmetered(user)||metered(user))
  const badge=()=>user.is_admin?'超级管理员':user.tier==='paid'?'会员中心':signed()?'我的账号':'登录'
- const identity=()=>JSON.stringify([user.user_id,identifier(),user.tier,!!user.is_admin,unmetered(user)])
+ const identity=()=>JSON.stringify([user.user_id,identifier(),user.tier,!!user.is_admin,unmetered(user),metered(user)])
  const inMarket=()=>city==='bj'&&tab===1&&sub==='market'
  const place=()=>places[city]
  const chosen=(i=compareMode)=>compare[city][i]
@@ -60,6 +61,7 @@ function start(){
  function go(i,view='',replace=false){
    if(i!==2||view!=='detail')closeCommunityView()
    if(i!==tab)district='全市'
+   if(i===1&&city!=='bj'&&['macro','market'].includes(view))view=''
    tab=i;sub=view;selection=null
    const key='#'+['national','city','homes','compare','me'][tab]+(view?'/'+view:'')
    if(location.hash!==key)history[replace?'replaceState':'pushState']({tab,view},'',key)
@@ -105,7 +107,7 @@ function start(){
    return obj
  }
  async function load(summary=false){
-   if(full())return memberCache.load(summary)
+   if(summaries())return memberCache.load(summary,full())
    const id=city,key=summary?id+'-city':id
    if(cache[id]||cache[key])return cache[id]||cache[key]
    if(!pending.has(key)){
@@ -115,7 +117,7 @@ function start(){
  }
  function fail(e){
    console.warn('查询未完成', e.name)
-   if(full())return blank(/rate_limited/.test(e.message)?'查询较频繁，请稍后重试。':'最新数据暂时无法加载，请重试或重新登录。')+'<button class="z-primary" data-action="retry">重试加载最新数据</button>'
+   if(summaries())return blank(/rate_limited/.test(e.message)?'查询较频繁，请稍后重试。':'最新数据暂时无法加载，请重试或重新登录。')+'<button class="z-primary" data-action="retry">重试加载最新数据</button>'
    return blank(/rate_limited/.test(e.message)?'查询频繁，请稍后重试。':'暂时无法读取数据，请检查网络后重试。')+'<button class="z-primary" data-action="retry">重新加载</button>'
  }
  async function render(){
@@ -123,7 +125,8 @@ function start(){
    const tick=revision
    if(tab===0||tab===1&&sub==='macro'){
       page.innerHTML=tab===0?title('全国宏观',nav(place()+'行情',1),'帮助大家消除买房信息差'):cityTabs()
-      if(!unmetered(user))page.insertAdjacentHTML('beforeend',membership(user,'national'))
+      if(tab===1)$('zStatus').textContent='北京公开统计 · 所有用户均可查看'
+      else if(!unmetered(user))page.insertAdjacentHTML('beforeend',membership(user,'national'))
       page.insertAdjacentHTML('beforeend','<div id="zMacro"></div>')
       dispose=window.ZhMacro.mount($('zMacro'),tab===0?'national':'beijing')
       return
@@ -137,7 +140,7 @@ function start(){
      if(!state.amapConfig?.configured)void loadPublicMapConfig()
      return
    }
-   page.innerHTML=blank('正在读取'+place()+(full()?'最新成交':'数据')+'…')
+   page.innerHTML=blank('正在读取'+place()+(summaries()?'最新行情':'数据')+'…')
    try{
      if(tab===2&&sub==='directory'){await directory();return}
      if(tab===4&&!recent().length&&!favorites().length){mine();return}
@@ -247,13 +250,13 @@ function start(){
  const parseSH=rows=>rows.map(([sale_date,layout,orientation,floor,area,listing_price,sale_price,unit_price,cycle_days])=>({sale_date,layout,orientation,floor,area,listing_price,sale_price,unit_price,cycle_days}))
  const visibleRows=async h=>{
    if(city==='sh')return parseSH((await archive('sh',h[0])).sales)
-   const latest=full()
+   const latest=!!data.latest
    const request=new URLSearchParams({...scope(h),end_month:latest?'2025-12':data.end,window:'6',metric:'median',compare:'adjacent'})
    const local=DashboardData.communityDetail(request).then(r=>r.transactions).catch(e=>{
      if(latest&&/未找到.*成交记录/.test(e.message))return []
      throw e
    })
-   if(!latest)return local
+   if(!latest||!full())return local
    const current=cloud.rpc('housing_bj_latest',{p_section:'home',...communityArgs(scope(h)),p_request_id:crypto.randomUUID()})
      .then(r=>r.transactions||[]).catch(e=>{if(e.message==='no_new_data')return [];throw e})
    const [old,recent]=await Promise.all([local,current])
@@ -261,8 +264,9 @@ function start(){
  }
  async function comparePage(){
    const group=chosen()
+   const aggregateOnly=city==='bj'&&data.latest&&!full()
    const options=compareMode?heads().map(d=>[d,cityLabel(d)]):data.homes.map(h=>[h[0],h[3]+' · '+h[1]+' '+h[2]])
-   page.innerHTML=title('同口径对比',budgetLink+(group.length>=2?insightButton(true):''))+seg(['小区对比','行政区对比'],compareMode,'compare','z-toggle')+
+   page.innerHTML=title('同口径对比',budgetLink+(group.length>=2?insightButton(true,aggregateOnly):''))+seg(['小区对比','行政区对比'],compareMode,'compare','z-toggle')+
     `<div class="z-choices">${group.map(id=>`<button data-add="${esc(id)}" data-kind="${compareMode}">${esc(compareMode?cityLabel(id):lookup(id)?.[3])}　×</button>`).join('')}
     ${group.length<3?`<button class="z-add" data-action="choose">＋ 选${compareMode?'行政区':'小区'}</button>`:''}</div><div id="zChoose" class="z-card" hidden></div>
     <div id="zCompare"></div>`
@@ -290,21 +294,23 @@ function start(){
    if(!compareMode&&city==='sh'&&!signed()){result.innerHTML=locked();return}
    const tick=revision
    const [start,end]=data.windows[period]
-   result.innerHTML=blank('正在汇总可见历史…')
+   result.innerHTML=blank('正在汇总可见成交…')
    const rows=await Promise.all(group.map(async id=>{
      if(compareMode)return {name:cityLabel(id),...data.regions[id]}
      const h=lookup(id)
      const same=group.filter(k=>lookup(k)?.[3]===h[3])
-     const transactions=await visibleRows(h)
-     return {transactions,district:h[1],areaName:h[2],name:same.length>1?h[1]+'·'+h[2]+'·'+h[3]:h[3],months:byMonth(transactions),periods:[h[6+period]]}
+     const [transactions,summary]=await Promise.all([visibleRows(h),aggregateOnly?memberCache.trend(scope(h),data):null])
+     return {transactions,district:h[1],areaName:h[2],name:same.length>1?h[1]+'·'+h[2]+'·'+h[3]:h[3],months:{...byMonth(transactions),...summary?.months},periods:[h[6+period]]}
    }))
    if(tick!==revision)return
    result.innerHTML=`<div class="z-grid"><div>${periodBar()}<div id="zPlot"></div></div><div class="z-card"><h2>区间数据</h2>
     <p class="z-hint">${start} 至 ${end} · ${data.latest?'已含最新完整月':'仅对比免费完整月'}，不扣次数</p>
     ${rows.map(item=>{const [n,p,,v]=compareMode?[...item.periods[period].slice(0,2),null,item.periods[period][2]]:item.periods[0];return `<div class="z-stat"><b>${esc(item.name)}</b><div class="z-line"><span>成交 ${fmt(n)} 笔</span><span>${compareMode?'均价':'中位数'} ${fmt(p)} 元/㎡</span><b>${pct(v)}</b></div></div>`}).join('')}
     <p class="z-hint">涨跌比较首尾各 ${period===4?12:3} 个月中位数，每端至少 3 笔。成交较少时，请结合户型和面积核对可比性。</p></div></div>`
-   if(!compareMode)result.insertAdjacentHTML('beforeend',review(rows,start,end,city))
-   plot($('zPlot'),rows,start,data.latest?data.last.slice(0,7):end,{compare:true,partial:data.latest})
+   if(aggregateOnly)result.insertAdjacentHTML('beforeend','<p class="z-hint">最新汇总不扣次。AI 历史对比使用截至 2025 年 12 月的完整月数据。</p>')
+   else if(!compareMode)result.insertAdjacentHTML('beforeend',review(rows,start,end,city))
+   plot($('zPlot'),rows,start,data.latest?data.last.slice(0,7):end,{compare:true,partial:data.latest,
+     volume:aggregateOnly&&rows.every(r=>!Number.isFinite(r.months[end]?.[0]))})
  }
  function profileHTML(p){
    const facts=[['竣工年份',p.year,' 年'],['总户数',p.households,' 户'],['绿化率',p.greenRate,'%'],['建筑类型',p.buildingType],['物业类型',p.propertyType],['房屋性质',p.ownership]]
@@ -359,7 +365,7 @@ function start(){
    insights.close()
    revision++
    window.dispatchEvent(new Event('zh-clear'))
-   sales=[];paid=false;profile={};month=room=size='';order=0
+   sales=[];paid=false;profile={};overview=null;showHistory=false;month=room=size='';order=0
    detail.innerHTML=''
    if(sub==='detail')releasePlot()
  }
@@ -368,7 +374,7 @@ function start(){
      prior=tab
      history.pushState({tab:2},'','#homes/detail')
    }
-   city='bj';data=full()?memberCache.catalog():cache.bj
+   city='bj';data=summaries()?memberCache.catalog():cache.bj
    tab=2;sub='detail';teardown()
    selection={...item,id:homeID(item)}
    page.hidden=true
@@ -378,11 +384,25 @@ function start(){
  }
  async function renderDetail(result,isPaid,warning=''){
    const tick=revision
-   const loaded=data||await load()
+   let loaded=data
+   try{loaded ||= await load()}catch(e){
+     if(tick===revision)detail.innerHTML=fail(e)
+     return
+   }
    if(tick!==revision||!selection)return
    data=loaded
    selection.id??=homeID(selection)
    sales=result?.transactions||[];paid=isPaid
+   if(!paid&&metered(user)&&data.latest){
+     try{
+       const summary=await memberCache.trend(selection,data)
+       if(tick!==revision)return
+       overview=summary
+     }catch{
+       if(tick!==revision)return
+       warning ||= '最新汇总暂时无法读取，当前显示免费历史。'
+     }
+   }
    if(result&&!state.amapConfig?.configured&&!state.mapConnectionFailed)void loadPublicMapConfig()
    remember()
    drawHome(warning)
@@ -440,26 +460,44 @@ function start(){
  function filtered(){
    return sales.filter(r=>(!room||r.layout===room)&&(!size||r.area>=Number(size.split(',')[0])&&r.area<Number(size.split(',')[1])))
  }
+ function drawSummary(){
+   const [start,end]=data.windows[period], last=data.last.slice(0,7)
+   const months={...byMonth(sales),...overview.months}
+   const keys=Object.keys(overview.months).filter(k=>k>=start&&k<=last).sort().reverse()
+   const volume=!Number.isFinite(months[end]?.[0])
+   detail.insertAdjacentHTML('beforeend',`<div class="z-grid z-home-grid"><div>${periodBar()}
+     <div id="zPlot"></div>
+     <p class="z-hint">2026 年起每月每项指标至少 3 笔才显示中位数，11 月仅含 1 至 9 日。查看最新逐套成交后，AI 分析会纳入最新完整月。</p>
+     <div class="z-line">${sales.length?'<button class="z-link" data-action="history">免费逐套历史与筛选 〉</button>':''}${nav('对比小区',3)}</div></div>
+     <div id="zOverview" class="z-card"><div class="z-line"><h2>2026 年成交</h2><small>所选区间 · 按月汇总</small></div>
+     <div class="z-month-summary z-head"><span>月份</span><span>成交笔数</span><span>单价中位数（元/㎡）</span></div>
+     ${keys.map(k=>`<div class="z-month-summary"><span>${esc(k)}</span><b>${fmt(months[k][7])}</b><b>${fmt(months[k][0])}</b></div>`).join('')||'<p class="z-hint">所选区间内暂无成交</p>'}
+     </div></div>`)
+   plot($('zPlot'),[{months}],start,last,{partial:true,volume})
+ }
  function drawHome(warning=''){
    if(!selection)return
    const {id,district,business_area,community}=selection
    const rows=filtered()
-   const end=paid?'2026-11':data.end, start=period===4?data.windows[4][0]:monthShift(end,1-data.windows[period][2])
-   const latest=paid?'2026-11-09':data.latest?'2026-01-01':data.last
+   const preview=overview&&overview.new_count>0&&!showHistory
+   const end=paid?'2026-11':data.latest?'2025-12':data.end, start=period===4?data.windows[4][0]:monthShift(end,1-data.windows[period][2])
+   const latest=paid?'2026-11-09':data.last
+   const lastSale=paid?sales.reduce((date,r)=>date>r.sale_date?date:r.sale_date,''):''
    const layouts=[...new Set(sales.map(r=>r.layout))].filter(Boolean).sort()
    $('communityDetail').dataset.city=city
-   detail.innerHTML=`<div class="z-line z-crumb"><button data-action="back">‹ 返回</button><span>${esc(place())} 〉 ${esc(district)} 〉 ${esc(business_area)}</span><button data-action="records">逐套成交 ↓</button></div>
+   detail.innerHTML=`<div class="z-line z-crumb"><button data-action="back">‹ 返回</button><span>${esc(place())} 〉 ${esc(district)} 〉 ${esc(business_area)}</span><button data-action="records">${preview?'月度汇总':'逐套成交'} ↓</button></div>
     ${title(community,id?`<button class="z-link" data-action="favorite">${favorites().includes(id)?'♥ 已收藏':'♡ 收藏'}</button>${plus(id)}`:'')}
-    <div class="z-line z-meta"><div id="zProfile">${profileBox()}</div><div class="z-actions">${budgetLink}${id&&sales.length?insightButton():''}</div></div>
-    ${city==='bj'&&!paid?(full()&&/暂未收录新数据/.test(warning)?'':membership(user,'detail')):`<p class="z-hint z-current">${paid?'最新成交':'上海历史'} · 数据截至 ${latest}，末月不完整</p>`}
-    ${city==='bj'&&!paid?'<p class="z-hint">免费成交截至 2026-01-01</p>':''}
-    ${warning?`<p role="status" class="z-hint">${esc(warning)}</p>`:''}
+    <div class="z-line z-meta"><div id="zProfile">${profileBox()}</div><div class="z-actions">${budgetLink}${id&&sales.length?insightButton(false,!!overview):''}</div></div>
+    ${city==='bj'&&!paid?(full()&&/暂未收录新数据/.test(warning)?'':membership(user,'detail',overview)):`<p class="z-hint z-current">${paid?'本小区最近成交 '+esc(lastSale):'上海历史'} · 数据截至 ${latest}，末月不完整</p>`}
+    ${warning?`<p role="status" class="z-hint">${esc(warning)}</p>`:''}`
+   if(preview)return drawSummary()
+   detail.insertAdjacentHTML('beforeend',`${city==='bj'&&!paid?`<div class="z-line"><p class="z-hint">免费成交截至 2026-01-01</p>${showHistory?'<button class="z-link" data-action="history">返回最新走势 〉</button>':''}</div>`:''}
     ${sales.length?`<div class="z-grid z-home-grid"><div>${periodBar()}
      <div class="z-selects">${options('room',[['','户型不限'],...layouts.map(x=>[x,x])],room)}${options('size',[['','面积不限'],['0,60','60㎡ 以下'],['60,90','60–90㎡'],['90,120','90–120㎡'],['120,501','120㎡ 及以上']],size)}${options('order',[[0,'最新成交'],[1,'单价从低到高'],[2,'总价从低到高']],order)}</div>
      <div id="zPlot"></div>
      <p class="z-hint">按月展示筛选后的成交样本。虚线连接非连续月份，稀疏样本易受户型和面积影响。</p>
      <div class="z-line">${city==='bj'?'<button class="z-link" data-action="advanced">滑动趋势与地图 ↓</button>':''}${nav('对比小区',3)}</div></div>
-     <div id="zRecords" class="z-card"></div></div>`:blank('该小区在免费范围内暂无成交。')}`
+     <div id="zRecords" class="z-card"></div></div>`:blank('该小区在免费范围内暂无成交。')}`)
    if(!sales.length)return
    const completeEnd=paid?monthShift(end,-1):end
    const completeStart=period===4?start:monthShift(completeEnd,1-data.windows[period][2])
@@ -483,22 +521,27 @@ function start(){
 
 
  function accountChanged(next){
-   const previous=session, wasUnlimited=hadUnlimited
+   const previous=session, wasUnlimited=hadUnlimited, wasMetered=hadMetered
+   const sameUser=user.user_id===next.user_id&&identifier()===(next.email||'')
    const oldEmail=identifier(),oldQuota=user.remaining_views
-   user=next;session=identity();hadUnlimited=unmetered(next)
+   user=next;session=identity();hadUnlimited=unmetered(next);hadMetered=metered(next)
    quota()
    const changed=previous!==session
    if(!changed&&oldQuota===next.remaining_views)return
+   // The final purchased detail only needs chart windows, not a fresh
+   // download or a retained copy of the now-inaccessible member catalog.
+   const lastView=sub==='detail'&&city==='bj'&&wasMetered&&sameUser&&user.tier==='paid'&&
+     user.remaining_views===0&&typeof privateVisible!=='undefined'&&privateVisible
    if(changed){
      insights.close()
      memberCache.reset()
-     if(wasUnlimited&&city==='bj')data=cache.bj
-     if(wasUnlimited&&!unmetered(user))compare.bj[0]=[]
+     if((wasUnlimited||wasMetered)&&city==='bj')data=lastView&&data?.windows?{windows:data.windows}:cache.bj
+     if((wasUnlimited||wasMetered)&&(!sameUser||!hadUnlimited&&!hadMetered))compare.bj[0]=[]
    }
    renderHeader()
    if(sub==='detail'&&selection){
       if(city==='sh'&&changed)void openHome(selection.id)
-      if(city==='bj'&&changed&&currentSelection&&(unmetered(user)||wasUnlimited)){
+      if(city==='bj'&&changed&&currentSelection&&!lastView&&(hadUnlimited||wasUnlimited||hadMetered||wasMetered)){
         void openCommunity(currentSelection,true)
       }
    }else if(changed||tab===4){
@@ -547,7 +590,7 @@ function start(){
    if(multi&&codes.length<2)return
    const names=new Map()
    let preview=''
-   const current=city==='bj'&&(multi?!!data.latest:paid)
+   const current=city==='bj'&&(multi?full()&&!!data.latest:paid)
    const scope=city==='sh'?'sh-history':current?'bj-current':'bj-history'
    const end=current?'2026-10':city==='sh'?data.end:'2025-12'
    const start=period===4?data.windows[4][0]:monthShift(end,1-data.windows[period][2])
@@ -572,12 +615,14 @@ function start(){
  function back(){go(prior===2?2:prior,'',true)}
  const actions={
    insight:showInsights,
-   retry:()=>sub==='detail'&&selection?.id?openHome(selection.id):render(),
+   bjCity:()=>{if(city!=='bj'){city='bj';district='全市';filter=query=''}go(1)},
+   retry:()=>sub==='detail'&&selection?(city==='bj'?openCommunity(selection,true):openHome(selection.id)):render(),
    market:()=>{if(city!=='bj'){city='bj';district='全市';filter=query=''}go(1,'market')},macro:()=>go(1,'macro'),directory:()=>go(2,'directory'),
    loan:()=>openBudget(),plans:()=>budgetList(),login:openAccessDialog,logout:()=>logout(),
    contact,guide:()=>$('openGuide').click(),back,more:()=>{limit+=30;list()},
    clean:()=>{save(city+'-recent',[]);mine()},
-   records:()=>$('zRecords')?.scrollIntoView({block:'start'}),
+   records:()=>($('zOverview')||$('zRecords'))?.scrollIntoView({block:'start'}),
+   history:()=>{showHistory=!showHistory;month=room=size='';order=0;drawHome()},
    advanced:()=>{document.querySelector('.detail-header').scrollIntoView({block:'start'});window.dispatchEvent(new Event('resize'))},
    favorite:()=>{
       const id=selection.id,f=favorites(),remove=f.includes(id)
@@ -635,7 +680,7 @@ function start(){
    host.addEventListener('change',changed)
  }
  window.Zh={beginDetail,renderDetail,clearDetail,accountChanged,search,inMarket}
- session=identity();hadUnlimited=unmetered(user)
+ session=identity();hadUnlimited=unmetered(user);hadMetered=metered(user)
  $('closeCommunity').onclick=back
  document.body.classList.add('zh-web')
  header.hidden=false

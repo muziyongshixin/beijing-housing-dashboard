@@ -93,7 +93,7 @@ test('paid CTA opens registration without claiming a community and reflects acco
     assert.equal(w.document.activeElement.id,'loginEmail');q('accessDialog').close();
     f.login();await w.refreshAccess();assert.match(q('accessHeadline').textContent,/免费查至/);
     f.paid(new Date(Date.now()+60000).toISOString());await w.refreshAccess();
-    assert.match(q('accessHeadline').textContent,/最新小区成交已解锁/);
+    assert.match(q('accessHeadline').textContent,/北京成交会员/);
     assert.match(q('openAccess').textContent,/我的账号/);
   }finally{f.d.window.close();}
 });

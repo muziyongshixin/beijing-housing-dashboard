@@ -64,6 +64,7 @@ test('北京 16 个指标，家庭户仅展示 2020 与 2025，切换页面时�
   let seen = 0;
   for (const group of [0,1,2]) {
     choose('group',group);
+    if (group === 2) choose('housing',0);
     const rows = beijing.rows.filter(r => r.group === group);
     assert.equal(count('.zm-metrics button'), rows.length);
     for (const [i,row] of rows.entries()) {
@@ -88,6 +89,56 @@ test('北京 16 个指标，家庭户仅展示 2020 与 2025，切换页面时�
   assert.equal(count('[data-zm=frequency]'), 2);
   cleanup();
   assert.equal(host.innerHTML, '');
+});
+
+test('北京住宅供需默认展示最新累计，选择时间同步两年数据、指标列表及来源',()=>{
+  const { select, choose, key, count } = render('beijing');
+  const value = () => select('.zm-amount').textContent;
+  const stamp = () => select('.zm-stamp').textContent;
+  assert.equal(stamp(), '2026 年 1–11 月');
+  assert.equal(value(), '659.8');
+  assert.equal(select('.zm-figure:nth-child(2) .zm-amount').textContent, '618');
+  assert.equal(select('.zm-deltas').textContent.trim(), '累计同比 +6.8%');
+  assert.equal(count('.zm-references a'),2);
+  assert.match(select('.zm-source a').href, /20261216_4995701/);
+  for(const [i,[v,yoy]] of [['420.5','-34.1%'],['346.2','-27.9%'],['659.8','+6.8%']].entries()){
+    choose('metric',i);
+    assert.equal(value(),v);
+    assert.equal(select('.zm-deltas b').textContent,yoy);
+  }
+  choose('prev');
+  assert.equal(stamp(),'2026 年 1–10 月');
+  assert.equal(value(),'616.1');
+  assert.equal(select('.zm-metrics .zm-latest').textContent,'395.1万㎡');
+  assert.match(select('.zm-source a').href, /20261117/);
+  key('Home');
+  assert.equal(stamp(),'2026 年 1–2 月');
+  assert.equal(value(),'66.4');
+  key('End');
+  choose('housing',2);
+  assert.equal(stamp(),'2026 年 11 月');
+  assert.equal(value(),'43.7');
+  assert.equal(count('.zm-references a'),4);
+  key('Home');
+  assert.equal(stamp(),'2026 年 3 月');
+  assert.equal(value(),'104.6');
+  assert.equal(select('.zm-deltas span:last-child b').textContent,'—');
+  choose('metric',0);
+  choose('next');
+  assert.equal(value(),'0');
+  choose('housing',0);
+  assert.equal(stamp(),'2025 年');
+  assert.equal(value(),'727.8');
+  choose('group',0);
+  assert.match(select('.zm-coverage').textContent,/年度统计.*2025 年/);
+  assert.equal(value(),'2,180');
+  assert.equal(count('[data-zm=housing]'),0);
+  choose('group',1);
+  assert.equal(count('.zm-marriages a'),3);
+  assert.match(select('.zm-marriages a:last-child').textContent,/1–9 月.*10\.8 万对/);
+  assert.match(select('.zm-marriages a:last-child').href,/mzj\.beijing\.gov\.cn.*695342/);
+  assert.equal(stamp(),'2025 年');
+  assert.equal(value(),'154,339');
 });
 
 test('月度成交、信贷四个时间范围、口径变化及累计表与所选年份联动', () => {

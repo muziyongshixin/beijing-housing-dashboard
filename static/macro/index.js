@@ -1,9 +1,9 @@
-// The only data inputs are the public statistical series bundled in miniapp/.
+// All inputs are public statistics, independent of transaction entitlements.
 // Build with esbuild static/macro/index.js --bundle --minify --charset=utf8 --format=iife --outfile=static/zh-macro.js
 const spark = require('./chart');
 const { paint, indexAt } = require('./miniapp/chart');
 const national = require('./miniapp/national');
-const beijing = require('./miniapp/annual');
+const beijing = require('./beijing');
 const market = require('./miniapp/market');
 const sources = require('./miniapp/national-sources');
 
@@ -15,7 +15,8 @@ const monthly = [
 const ranges = [12, 36, 60, 120];
 const instances = new WeakMap();
 
-function indicators({ bj, group, month, range }) {
+function indicators({ bj, group, month, range, housing }) {
+  if (bj && group === 2 && housing !== 0) return beijing.housingPlots(housing === 2);
   if (bj) return beijing.rows.filter(r => r.group === group).map(r => beijing.plot(r.index));
   if (month) return monthly[group].map((_, i) =>
     group ? market.loans(i, ranges[range]) : market.country(i));
@@ -24,6 +25,7 @@ function indicators({ bj, group, month, range }) {
 
 function references(plot, point) {
   if (point.legend.every(s => s.value === '—')) return [];
+  if (plot.beijingHousing) return plot.sources[point.index];
   if (plot.national) {
     const refs = [sources[point.refId]];
     if (plot.series[0].name === '新建商品住宅均价') refs.push(sources['Y19-09']);
@@ -45,14 +47,14 @@ function link([site, title, url], label) {
 }
 
 function figures(plot, point) {
-  return point.legend.map(s => {
+  return point.legend.map((s, i) => {
     const comparative = plot.annual && (plot.delta || ['常住人口增量', '迁移及统计调整残差'].includes(s.name) || ['‰', '%'].includes(plot.unit));
     return `<div class="zm-figure">
       <div class="zm-figure-label"><i style="background:${s.color}"></i>${s.name}</div>
       <div class="zm-amount"><strong>${s.value}</strong></div>
-      ${plot.isSparse ? '' : `<div class="zm-deltas">
-        <span>${comparative ? '较上年' : '同比'} <b>${s.change.yoy}</b></span>
-        ${plot.annual ? '' : `<span>环比 <b>${s.change.mom}</b></span>`}
+      ${plot.isSparse || (plot.beijingHousing && i === 1) ? '' : `<div class="zm-deltas">
+        <span>${plot.cumulative ? '累计同比' : comparative ? '较上年' : '同比'} <b>${s.change.yoy}</b></span>
+        ${plot.annual || plot.cumulative ? '' : `<span>环比 <b>${s.change.mom}</b></span>`}
       </div>`}
     </div>`;
   }).join('');
@@ -67,9 +69,28 @@ function areaDetails(point) {
   </div>`;
 }
 
-function controls(key, label, names, selected) {
-  return `<div role="group" aria-label="${label}" class="zm-switch zm-${key}">${names.map((name, index) =>
-    `<button type="button" data-zm="${key}" data-value="${index}" aria-pressed="${selected === index}">${name}</button>`).join('')}</div>`;
+function controls(key, label, names, selected, order=names.map((_, i) => i)) {
+  return `<div role="group" aria-label="${label}" class="zm-switch zm-${key}">${order.map(index =>
+    `<button type="button" data-zm="${key}" data-value="${index}" aria-pressed="${selected === index}">${names[index]}</button>`).join('')}</div>`;
+}
+
+function marriageCard() {
+  const year = beijing.marriages[0].period.slice(0, 4);
+  return `<section class="zm-panel zm-marriages">
+    <div class="zm-row"><strong>${year} 年结婚登记</strong><span>北京市民政局 · 年内累计</span></div>
+    <div>${beijing.marriages.map(r => {
+      const period = '1–' + Number(r.period.slice(-2)) + ' 月';
+      return link(['北京市民政局', year+' 年 '+period+'社会服务统计季报表', r.url],
+        `<small>${period}</small><b>${r.value} 万对</b>`);
+    }).join('')}</div></section>`;
+}
+
+function beijingPeriod(state, plot) {
+  if (state.group === 2) return `<div class="zm-row zm-period"><strong>${plot.annual ? '年度数据' : beijing.year+' 年'}</strong>
+    ${controls('housing','住宅统计周期',['历年','年内累计','单月'],state.housing,beijing.hasSingle?[1,2,0]:[1,0])}</div>`;
+  const year = plot.labels.at(-1);
+  return `<div class="zm-row zm-coverage"><strong>${plot.isSparse?'抽样与普查':'年度统计'} · 截至 ${year} 年</strong>
+    <span>${state.group === 0 ? '人口按年发布' : '结婚登记另有季报'}</span></div>`;
 }
 
 function metricButton(plot, i, selected) {
@@ -87,10 +108,10 @@ function panel(state, rows, plot) {
     <div class="zm-hint">${plot.notes}</div><div class="zm-papers"></div></div>`;
   const end = plot.labels[plot.labels.length - 1];
   return `<div class="zm-row zm-list-title"><strong>${bj ? beijing.groups[group] : '切换指标'}</strong>
-      <span>${bj ? end + ' 年 · 点指标切换' : '近 10 年走势 · ' + end + ' 年数值'}</span>
+      <span class="zm-list-period">${bj ? '' : '近 10 年走势 · ' + end + ' 年数值'}</span>
     </div>
     <div class="zm-panel zm-metrics">${rows.map((r, i) => metricButton(r, i, metric)).join('')}</div>
-    ${bj ? `<div class="zm-hint">北京市统计局 · ${plot.ref}。${plot.notes}</div>` : ''}
+    ${bj ? `<div class="zm-hint">北京市统计局 · ${plot.ref}。${group===0?'2026 年版年鉴收录至 2025 年。':''}${plot.notes}</div>` : ''}
     ${!bj && group === 0 ? '<div class="zm-hint">二手房网签面积已收录 2023–2025 年，早期缺少同口径数据。查看本年成交请切到「月度」。</div>' : ''}
     ${!bj && group === 2 ? `<div class="zm-panel zm-papers">${link(sources.A2025,'全国统计公报')}${link(sources.H2025,'金融机构贷款投向统计报告')}</div>` : ''}`;
 }
@@ -101,8 +122,9 @@ function mount(container, mode = 'national') {
   root.className = mode === 'beijing' ? 'zh-macro zm-beijing' : 'zh-macro';
   container.replaceChildren(root);
   const query = selector => root.querySelector(selector);
-  const state = { bj: mode === 'beijing', group: 0, month: false, range: 0, metric: 0 };
-  let plot, period, graph, resize;
+  const bj = mode === 'beijing';
+  const state = { bj, group: bj ? 2 : 0, month: false, range: 0, metric: bj ? 2 : 0, housing:1 };
+  let plot, rows, period, graph, resize;
   let drag = false;
 
   function renderChart() {
@@ -114,6 +136,14 @@ function mount(container, mode = 'national') {
   function focus(index) {
     period = Math.max(0, Math.min(index, plot.labels.length - 1));
     const point = market.focus(plot, period);
+    if (state.bj) {
+      query('.zm-list-period').textContent = point.stamp + ' · 点指标切换';
+      root.querySelectorAll('.zm-latest').forEach((el, i) => {
+        const r = rows[i];
+        const v = r.series[0].data[period];
+        el.textContent = v == null ? '—' : market.fmt(v, r.digits) + r.unit;
+      });
+    }
     query('.zm-stamp').textContent = point.stamp;
     query('[data-zm="prev"]').disabled = period === 0;
     query('[data-zm="next"]').disabled = period === plot.labels.length - 1;
@@ -136,7 +166,7 @@ function mount(container, mode = 'national') {
   function render(keepTime = false) {
     resize?.disconnect();
     const { bj, month, group, metric, range } = state;
-    const rows = indicators(state);
+    rows = indicators(state);
     const oldTime = keepTime ? plot.labels[period] : null;
     plot = rows[metric];
     const end = plot.labels.length - 1;
@@ -145,8 +175,8 @@ function mount(container, mode = 'national') {
     const title = month ? (group ? '信贷月度走势' : plot.labels[0].slice(0, 4) + ' 年成交') : plot.labels[0] + '–' + plot.labels[end] + ' 年';
     root.innerHTML = `
       <div class="zm-toolbar">
-        ${controls('group', '指标分类', bj ? beijing.groups : groups, group)}
-        ${bj ? '' : `<div class="zm-row zm-period"><strong>${title}</strong>
+        ${controls('group', '指标分类', bj ? beijing.groups : groups, group, bj ? [2,0,1] : undefined)}
+        ${bj ? beijingPeriod(state, plot) : `<div class="zm-row zm-period"><strong>${title}</strong>
           ${group < 2 ? controls('frequency', '数据频率', ['近 10 年', '月度'], Number(month)) : '<span>近 10 个完整年度</span>'}
         </div>`}
         ${month && group === 1 ? controls('range', '月度区间', ranges.map(n => '近 ' + n / 12 + ' 年'), range) : ''}
@@ -169,6 +199,7 @@ function mount(container, mode = 'national') {
             ${month ? controls('metric', '切换指标', monthly[group], metric) : ''}
           </div>
           ${plot.national ? `<div class="zm-hint">${plot.notes}</div>` : ''}
+          ${bj && group===1 ? marriageCard() : ''}
         </div>
         <div class="zm-side">${panel(state, rows, plot)}</div>
       </div>
@@ -201,9 +232,9 @@ function mount(container, mode = 'national') {
       if (value === 2) state.month = false;
     }
     if (key === 'frequency') state.month = !!value;
-    if (key === 'metric' || key === 'range') state[key] = value;
-    else state.metric = 0;
-    render(key === 'metric' || key === 'range');
+    if (key === 'metric' || key === 'range' || key === 'housing') state[key] = value;
+    else state.metric = state.bj && state.group === 2 ? 2 : 0;
+    render(key === 'metric' || key === 'range' || key === 'housing');
     if (event.detail === 0) query(`[data-zm="${key}"][data-value="${value}"]`).focus({ preventScroll: true });
     if (key === 'metric' && !state.month && root.getBoundingClientRect().top < -70) {
       root.scrollIntoView?.({ block: 'start' });

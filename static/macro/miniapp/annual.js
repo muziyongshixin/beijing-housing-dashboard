@@ -158,7 +158,7 @@ function plot(index) {
     series: [{ name: r.name, data: r.values, color: '#69e6c4' }],
     bar: r.bar,
     digits: r.digits,
-    caption: r.isSparse ? '普查及抽样 · 仅两期' : '2016–2025 年',
+    caption: r.isSparse ? '普查及抽样 · 仅两期' : years[0] + '–' + years.at(-1) + ' 年',
     notes: r.note,
     ref: r.ref,
     source: r.links,

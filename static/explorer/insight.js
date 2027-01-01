@@ -2,7 +2,7 @@ import {mountCheck} from './home-check'
 import {esc,fmt,periods} from './trend'
 
 const stars=`<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M10 3C9 10 8 11 1 12c7 1 8 2 9 9 1-7 2-8 9-9-7-1-8-2-9-9ZM19 0c-.6 3.7-1.3 4.4-5 5 3.7.6 4.4 1.3 5 5 .6-3.7 1.3-4.4 5-5-3.7-.6-4.4-1.3-5-5Zm0 15c-.4 2.9-1 3.5-4 4 3 .5 3.6 1.1 4 4 .4-2.9 1-3.5 4-4-3-.5-3.6-1.1-4-4Z"/></svg>`
-export const insightButton=(compare=false)=>`<button class="z-ai-open" aria-haspopup="dialog" data-action="insight">${stars}AI ${compare?'对比':'分析'}</button>`
+export const insightButton=(compare=false,history=false)=>`<button class="z-ai-open" aria-haspopup="dialog" data-action="insight">${stars}AI ${history?'历史':''}${compare?'对比':'分析'}</button>`
 
 const value=(n,suffix='',places=0)=>Number.isFinite(n)?fmt(n,places)+suffix:'—'
 const change=n=>n==null?'—':(n>0?'+':'')+value(n,'%',1)
