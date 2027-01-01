@@ -915,7 +915,7 @@
       return wrap("北京成交更新至 2026-11-09", homes ? "榜单统计至10月，点进小区可看11月成交。" : "11月仅含1至9日，统计截至10月", city ? cta("market", "市场报告") : "", "is-current");
     }
     if (metered(user)) {
-      const remain = Math.max(0, Math.trunc(Number(user.remaining_views)));
+      const remain = `<span data-member-quota>${Math.max(0, Math.trunc(Number(user.remaining_views)))}</span>`;
       if (detail && summary?.new_count === 0) return wrap("暂无新增成交", "2026 年 1 月 2 日起暂无新记录，本次未扣次数。", "", "is-member");
       if (detail) return wrap(
         summary ? `新增 ${summary.new_count} 笔成交 · 截至 2026-11-09` : "会员可查至 2026-11-09",
@@ -2555,21 +2555,24 @@ dialog.zhb-list{width:min(560px,calc(100vw - 32px))}
       hadMetered = metered(next);
       quota();
       const changed2 = previous !== session;
-      if (!changed2 && oldQuota === next.remaining_views) return;
-      const lastView = sub === "detail" && city === "bj" && wasMetered && sameUser && user.tier === "paid" && user.remaining_views === 0 && typeof privateVisible !== "undefined" && privateVisible;
-      if (changed2) {
-        insights.close();
-        memberCache.reset();
-        if ((wasUnlimited || wasMetered) && city === "bj") data = lastView && data?.windows ? { windows: data.windows } : cache.bj;
-        if ((wasUnlimited || wasMetered) && (!sameUser || !hadUnlimited && !hadMetered)) compare.bj[0] = [];
+      if (!changed2) {
+        if (hadMetered && oldQuota !== next.remaining_views) {
+          document.querySelectorAll("[data-member-quota]").forEach((el) => el.textContent = String(next.remaining_views));
+        }
+        return;
       }
+      const lastView = sub === "detail" && city === "bj" && wasMetered && sameUser && user.tier === "paid" && user.remaining_views === 0 && typeof privateVisible !== "undefined" && privateVisible;
+      insights.close();
+      memberCache.reset();
+      if ((wasUnlimited || wasMetered) && city === "bj") data = lastView && data?.windows ? { windows: data.windows } : cache.bj;
+      if ((wasUnlimited || wasMetered) && (!sameUser || !hadUnlimited && !hadMetered)) compare.bj[0] = [];
       renderHeader();
       if (sub === "detail" && selection) {
-        if (city === "sh" && changed2) void openHome(selection.id);
-        if (city === "bj" && changed2 && currentSelection && !lastView && (hadUnlimited || wasUnlimited || hadMetered || wasMetered)) {
+        if (city === "sh") void openHome(selection.id);
+        if (city === "bj" && currentSelection && !lastView && (hadUnlimited || wasUnlimited || hadMetered || wasMetered)) {
           void openCommunity(currentSelection, true);
         }
-      } else if (changed2 || tab === 4) {
+      } else {
         if (tab === 1 && sub === "market") {
           page.innerHTML = cityTabs() + (signed() && user.tier !== "registered" ? "" : membership(user, "market"));
         } else void render();

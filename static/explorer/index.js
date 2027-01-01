@@ -527,24 +527,29 @@ function start(){
    user=next;session=identity();hadUnlimited=unmetered(next);hadMetered=metered(next)
    quota()
    const changed=previous!==session
-   if(!changed&&oldQuota===next.remaining_views)return
+   if(!changed){
+     // A top-up or refill can leave the plan type unchanged. Update the
+     // visible count without restarting a search or opening paid details.
+     if(hadMetered&&oldQuota!==next.remaining_views){
+       document.querySelectorAll('[data-member-quota]').forEach(el=>el.textContent=String(next.remaining_views))
+     }
+     return
+   }
    // The final purchased detail only needs chart windows, not a fresh
    // download or a retained copy of the now-inaccessible member catalog.
    const lastView=sub==='detail'&&city==='bj'&&wasMetered&&sameUser&&user.tier==='paid'&&
      user.remaining_views===0&&typeof privateVisible!=='undefined'&&privateVisible
-   if(changed){
-     insights.close()
-     memberCache.reset()
-     if((wasUnlimited||wasMetered)&&city==='bj')data=lastView&&data?.windows?{windows:data.windows}:cache.bj
-     if((wasUnlimited||wasMetered)&&(!sameUser||!hadUnlimited&&!hadMetered))compare.bj[0]=[]
-   }
+   insights.close()
+   memberCache.reset()
+   if((wasUnlimited||wasMetered)&&city==='bj')data=lastView&&data?.windows?{windows:data.windows}:cache.bj
+   if((wasUnlimited||wasMetered)&&(!sameUser||!hadUnlimited&&!hadMetered))compare.bj[0]=[]
    renderHeader()
    if(sub==='detail'&&selection){
-      if(city==='sh'&&changed)void openHome(selection.id)
-      if(city==='bj'&&changed&&currentSelection&&!lastView&&(hadUnlimited||wasUnlimited||hadMetered||wasMetered)){
+      if(city==='sh')void openHome(selection.id)
+      if(city==='bj'&&currentSelection&&!lastView&&(hadUnlimited||wasUnlimited||hadMetered||wasMetered)){
         void openCommunity(currentSelection,true)
       }
-   }else if(changed||tab===4){
+   }else{
       if(tab===1&&sub==='market'){
         page.innerHTML=cityTabs()+(signed()&&user.tier!=='registered'?'':membership(user,'market'))
       }else void render()

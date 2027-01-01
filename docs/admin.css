@@ -290,3 +290,254 @@ ol {
     grid-template-columns: 1fr;
   }
 }
+
+/* Account lookup and explicit membership confirmation */
+#memberPanel {
+  margin-bottom: 24px;
+}
+.member-search,
+.member-identity,
+.member-actions,
+#memberLookup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.member-search {
+  justify-content: space-between;
+  gap: 24px;
+}
+.member-search h2 {
+  margin-bottom: 2px;
+}
+.member-search p,
+#memberHint,
+#memberLog p,
+#changeCurrent {
+  color: #526d67;
+  font-size: 13px;
+  margin: 4px 0 0;
+}
+#memberLookup {
+  width: min(50%, 490px);
+}
+#memberLookup input {
+  margin: 0;
+  background: white;
+}
+#memberSearch,
+.member-actions button {
+  flex: none;
+  font-weight: 600;
+}
+#memberStatus,
+#changeStatus {
+  margin: 14px 0 0;
+  color: #9a492d;
+}
+#memberStatus:empty,
+#changeStatus:empty {
+  display: none;
+}
+#memberPanel:has(#memberResult:not([hidden])) #memberStatus {
+  color: #087f6b;
+}
+#memberResult {
+  margin-top: 22px;
+  border-top: 1px solid #deebe6;
+  padding-top: 22px;
+  overflow-wrap: anywhere;
+}
+.member-identity {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.member-identity strong,
+.change-account strong {
+  font-size: 17px;
+}
+#memberState {
+  color: #006654;
+  background: #dbf4ea;
+  padding: 3px 10px;
+  border-radius: 24px;
+  font-weight: 600;
+  font-size: 12px;
+}
+#memberState.inactive {
+  background: #edf1f1;
+  color: #485f62;
+}
+.member-stats {
+  display: grid;
+  grid-template-columns: 1fr 1.45fr 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+  border-radius: 10px;
+  padding: 18px 20px;
+  background: #f1f8f5;
+}
+.member-stats dt {
+  font-size: 13px;
+  color: #506e66;
+}
+.member-stats dd {
+  margin: 3px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.member-actions {
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+.member-actions .danger {
+  margin-left: auto;
+  color: #ab392b;
+  background: white;
+  border-color: #e6bcb5;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+button:enabled:hover {
+  filter: brightness(0.96);
+}
+#memberLog {
+  margin-top: 18px;
+}
+#memberLog summary {
+  font-size: 13px;
+  color: #076e5d;
+  cursor: pointer;
+  width: fit-content;
+}
+#memberLog div:not(:empty) {
+  padding: 8px 14px;
+  margin-top: 8px;
+  border-left: 3px solid #dbe9e3;
+}
+#memberDialog {
+  color: inherit;
+  width: min(490px, calc(100% - 32px));
+  border: 0;
+  border-radius: 18px;
+  padding: 26px;
+  box-shadow: 0 24px 64px #061b1b3b;
+  overflow-wrap: anywhere;
+  max-height: calc(100dvh - 36px);
+}
+#memberDialog::backdrop {
+  background: #08282370;
+}
+#memberDialog .member-actions {
+  justify-content: flex-end;
+}
+#memberDialog .check {
+  margin-top: 12px;
+}
+.change-account {
+  padding: 14px;
+  border-radius: 10px;
+  background: #f1f8f5;
+}
+#changeImpact {
+  margin: 18px 0 0;
+  color: #334f47;
+}
+#memberDialog:has(.destructive) #changeImpact {
+  color: #9d3026;
+}
+#changeSubmit.destructive {
+  border-color: #b3372b;
+  background: #b3372b;
+}
+@media (max-width: 820px) {
+  .member-search {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+  #memberLookup {
+    width: 100%;
+  }
+  .member-stats {
+    grid-template-columns: 1fr 1.35fr;
+    padding: 14px;
+  }
+}
+@media (max-width: 540px) {
+  .heading {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .heading h1 {
+    margin-bottom: 0;
+    font-size: clamp(19px, 5.6vw, 25px);
+  }
+  #adminLogout {
+    padding: 7px 10px;
+    font-size: 13px;
+    flex: none;
+  }
+  #memberPanel,
+  #memberDialog {
+    padding: 18px 16px;
+  }
+  #memberLookup,
+  .member-actions {
+    gap: 8px;
+  }
+  #memberPanel input,
+  #memberDialog input {
+    font-size: 16px;
+  }
+  #memberSearch,
+  .member-actions button {
+    padding: 10px 12px;
+  }
+  #memberActions button {
+    flex: 1 0 auto;
+  }
+  .member-stats {
+    gap: 12px;
+    padding: 12px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  }
+  .member-stats dd {
+    font-size: 15px;
+  }
+  .member-stats dt {
+    font-size: 12px;
+  }
+  #memberDialog .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-height: 680px) {
+  #memberDialog {
+    padding: 14px;
+    line-height: 1.45;
+    max-height: calc(100dvh - 16px);
+  }
+  #memberDialog h2 {
+    margin-bottom: 8px;
+  }
+  #memberDialog label,
+  #memberDialog .member-actions,
+  #changeImpact {
+    margin-top: 10px;
+  }
+  .change-account {
+    padding: 9px 10px;
+  }
+  .change-account strong {
+    font-size: 15px;
+  }
+  #memberDialog input:not([type="checkbox"]) {
+    margin: 4px 0;
+    padding: 7px;
+  }
+}

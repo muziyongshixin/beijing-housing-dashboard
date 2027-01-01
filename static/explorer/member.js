@@ -67,7 +67,7 @@ export function membership(user, context, summary) {
       '11月仅含1至9日，统计截至10月', city ? cta('market','市场报告') : '', 'is-current')
   }
   if (metered(user)) {
-    const remain = Math.max(0,Math.trunc(Number(user.remaining_views)))
+    const remain = `<span data-member-quota>${Math.max(0,Math.trunc(Number(user.remaining_views)))}</span>`
     if (detail && summary?.new_count === 0) return wrap('暂无新增成交', '2026 年 1 月 2 日起暂无新记录，本次未扣次数。','','is-member')
     if (detail) return wrap(summary ? `新增 ${summary.new_count} 笔成交 · 截至 2026-11-09` : '会员可查至 2026-11-09',
       `剩余 ${remain} 次，查看走势不扣次。`, cta('unlock','查看最新逐套成交 · 1 次'),'is-member')

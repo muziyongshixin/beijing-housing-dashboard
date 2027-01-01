@@ -1,10 +1,61 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://mehbviiakjcbfckonzqk.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'"><title>兑换码管理 · 北京房价研究站</title><link rel="stylesheet" href="./admin.css"></head>
-<body><header><a href="./">← 返回房价研究站</a><span>ADMIN CONSOLE</span></header>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://mehbviiakjcbfckonzqk.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'"><title>会员与兑换码管理 · 智慧买房</title><link rel="stylesheet" href="./admin.css"></head>
+<body><header><a href="./">← 返回智慧买房</a><span>管理员后台</span></header>
 <main><section id="adminGate" class="card" role="status"><h1>管理员身份验证</h1><p id="gateMessage">正在核验权限…</p><a href="./">返回首页登录</a></section>
 <section id="adminPanel" hidden>
-<div class="heading"><div><p class="eyebrow">专属运营后台</p><h1>兑换码管理</h1><p>超级管理员 · 小区新成交数据免码、无限次访问</p></div><button id="adminLogout" type="button" class="quiet">退出账号</button></div>
+<div class="heading"><div><p class="eyebrow">超级管理员</p><h1>会员与兑换码管理</h1></div><button id="adminLogout" type="button" class="quiet">退出账号</button></div>
+<section id="memberPanel" class="card" aria-labelledby="memberTitle">
+  <div class="member-search">
+    <div><h2 id="memberTitle">会员管理</h2><p>按注册邮箱查询，可直接修改权益，无需用户兑换。</p></div>
+    <form id="memberLookup" autocomplete="off">
+      <input id="memberEmail" type="email" maxlength="254" required aria-label="待查询账号的注册邮箱" placeholder="输入完整注册邮箱" autocapitalize="none" spellcheck="false">
+      <button id="memberSearch" type="submit" class="primary">查询会员</button>
+    </form>
+  </div>
+  <p id="memberStatus" role="status" aria-live="polite"></p>
+  <div id="memberResult" hidden>
+    <div class="member-identity"><strong id="memberAccount"></strong><span id="memberState"></span></div>
+    <dl class="member-stats">
+      <div><dt>剩余次数</dt><dd id="memberBalance"></dd></div>
+      <div><dt>最晚到期 · 北京时间</dt><dd id="memberExpiry"></dd></div>
+      <div><dt>有效权益</dt><dd id="memberPlans"></dd></div>
+      <div><dt>待兑换码</dt><dd id="memberPending"></dd></div>
+    </dl>
+    <p id="memberHint"></p>
+    <div class="member-actions" id="memberActions">
+      <button id="memberReset" type="button" class="primary">重置会员</button>
+      <button id="memberRefill" type="button" class="quiet">恢复次数</button>
+      <button id="memberCancel" type="button" class="danger">取消会员</button>
+    </div>
+    <details id="memberLog"><summary>权益明细与最近操作</summary>
+      <div id="planList"></div><div id="changeList"></div>
+    </details>
+  </div>
+</section>
+<dialog id="memberDialog" aria-labelledby="changeTitle" aria-describedby="changeImpact">
+  <form id="changeForm" autocomplete="off">
+    <h2 id="changeTitle"></h2>
+    <div class="change-account"><strong id="changeEmail"></strong><p id="changeCurrent"></p></div>
+    <fieldset id="changeFields">
+      <div id="resetOptions" hidden>
+        <div class="fields">
+          <label>有效期（天）<input id="changeDays" type="number" min="1" max="3660" required></label>
+          <label>总查看次数<input id="changeViews" type="number" min="1" max="1000000" required></label>
+        </div>
+        <label class="check"><input id="changeUnlimited" type="checkbox">不限查看次数</label>
+      </div>
+      <label class="check" id="pendingOption" hidden><input id="changePending" type="checkbox"><span id="pendingLabel"></span></label>
+      <p id="changeImpact"></p>
+      <label>操作备注（选填）<input id="changeNote" type="text" maxlength="200" placeholder="如订单补发、用户退款"></label>
+    </fieldset>
+    <p id="changeStatus" role="status" aria-live="polite"></p>
+    <div class="member-actions">
+      <button id="changeBack" type="button" class="quiet" autofocus>返回</button>
+      <button id="changeSubmit" type="submit" class="primary"></button>
+    </div>
+  </form>
+</dialog>
 <div class="layout"><section class="card"><h2>生成账号专属兑换码</h2><p class="muted">收码用户必须先在网站注册并验证邮箱。兑换码只能由指定账号使用。</p>
 <form id="issueForm" autocomplete="off"><fieldset id="issueFields"><label for="recipientEmail">用户邮箱<input id="recipientEmail" type="email" maxlength="254" required placeholder="用户注册时使用的邮箱"></label>
 <div class="fields"><label for="durationDays">权益有效期（天）<input id="durationDays" type="number" min="1" max="3660" value="30" required><small>首次兑换成功后开始计时</small></label><label for="redeemDays">兑换截止（天）<input id="redeemDays" type="number" min="1" max="365" value="30" required><small>从发码时起，逾期不能首次兑换</small></label></div>
